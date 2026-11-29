@@ -1,0 +1,6 @@
+[package]
+name = "witness_internal_probe"
+edition = "2024"
+
+[dependencies]
+record_sale_allowance = { local = "../../.." }

@@ -63,6 +63,7 @@ Profile slices and relations on a `miso_party` `Party`, plus the `party_wallet` 
 |---|---|
 | [`record`](record) | The Record lifecycle: one `Pressing` per edition of a Release, one numbered `Record` per purchase. |
 | [`record_sale`](record_sale) | First-party fixed-price sales of Records that open at a start time, with proceeds forwarded to the tracks' royalty pools. |
+| [`record_sale_allowance`](record_sale_allowance) | `record_sale` purchases for a named recipient, paid from a funder's balance under a `sui::allowance` that can spend on nothing else. |
 | [`record_access`](record_access) | A Record's shared access token, claimed by its owner, which Seal policies read. |
 | [`record_audience_seal`](record_audience_seal) | Reusable, cap-edited Seal audiences: holders of chosen releases within edition and number bounds. |
 
