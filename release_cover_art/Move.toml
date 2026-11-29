@@ -6,5 +6,5 @@ authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 
 [dependencies]
 cover_art = { local = "../cover_art" }
-miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
+miso_music = { local = "../../music-protocol" }
 release_track_data = { local = "../release_track_data" }

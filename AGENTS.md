@@ -31,9 +31,10 @@ Every package is FSL-1.1-ALv2 except `enclave`, which is Apache-2.0.
   `miso_party`. If a mechanism knows what a party or work is, it is not one of
   those. The bounded-set primitive is the immutable external package
   [`unconfirmedlabs/typed_set`](https://github.com/unconfirmedlabs/typed_set).
-- **Economics, records, and the player** (`royalty_*`, `recording_revenue_share`,
-  `release_license`, `record`, `record_sale`, `record_sale_allowance`,
-  `player`) follow the same rules where they apply.
+- **Economics, records, and the player** (`composition_share`,
+  `recording_share`, `royalty_*`, `recording_revenue_share`, `release_license`,
+  `record`, `record_sale`, `record_sale_allowance`, `player`) follow the same
+  rules where they apply.
 
 ## Adding a package
 
@@ -78,7 +79,8 @@ Every package is FSL-1.1-ALv2 except `enclave`, which is Apache-2.0.
    numeric codes. List every event and its payload in the package README.
 10. **Tests:** happy path and each validation abort. Every state-attaching
     extension also needs a wrong-cap test
-    (`expected_failure(abort_code = party::EUnauthorized)` or
+    (`expected_failure(abort_code = party::EUnauthorized)`,
+    `composition::EUnauthorized`, `recording::EUnauthorized`, or
     `release::EUnauthorized`). Reference the real error constant through the
     imported module; Move infers the location, so do not add `location =` or
     mirror error constants in test files. Use `location = <imported module>`

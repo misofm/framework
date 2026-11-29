@@ -20,8 +20,8 @@ fun id(address: address): ID {
 }
 
 fun new_release(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense) {
-    let (mut first, first_cap) = recording::new_for_testing<USD>(id(@0xF1), ctx);
-    let (mut second, second_cap) = recording::new_for_testing<USD>(id(@0xF2), ctx);
+    let (mut first, first_cap) = recording::new_for_testing(id(@0xF1), ctx);
+    let (mut second, second_cap) = recording::new_for_testing(id(@0xF2), ctx);
     let (mut release, cap) = release::new_for_testing(
         vector[object::id(&first), object::id(&second)],
         ctx,

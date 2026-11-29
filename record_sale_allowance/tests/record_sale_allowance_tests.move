@@ -60,11 +60,11 @@ fun setup(max_supply: u32): Scenario {
 
 fun share_sale(scenario: &mut Scenario, max_supply: u32) {
     let ctx = scenario.ctx();
-    let (mut first, first_cap) = recording::new_for_testing<USD>(
+    let (mut first, first_cap) = recording::new_for_testing(
         object::id_from_address(@0xF1),
         ctx,
     );
-    let (mut second, second_cap) = recording::new_for_testing<USD>(
+    let (mut second, second_cap) = recording::new_for_testing(
         object::id_from_address(@0xF2),
         ctx,
     );
