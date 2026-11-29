@@ -20,10 +20,6 @@ use sui::{bcs, event::events_by_type, test_scenario};
 
 // === Test Types ===
 
-public struct TestShare() has drop;
-
-public struct OtherShare() has drop;
-
 public struct TRANSCODER() has drop;
 
 public struct OTHER_ENCLAVE() has drop;
@@ -59,10 +55,8 @@ fun master(blob_id: u256): Audio<TestMasterVerifier, TestFormat, TestLayout> {
     )
 }
 
-fun recording_with_master<RecordingShare>(
-    ctx: &mut TxContext,
-): (Recording<RecordingShare>, RecordingAdminCap<RecordingShare>) {
-    let (mut recording, cap) = recording::new_for_testing<RecordingShare>(
+fun recording_with_master(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
+    let (mut recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -81,19 +75,14 @@ fun policy<Enclave: drop>(
 
 fun granted(
     ctx: &mut TxContext,
-): (
-    Recording<TestShare>,
-    RecordingAdminCap<TestShare>,
-    EnclavePolicy<TRANSCODER>,
-    EnclavePolicyAdminCap<TRANSCODER>,
-) {
-    let (mut recording, cap) = recording_with_master<TestShare>(ctx);
+): (Recording, RecordingAdminCap, EnclavePolicy<TRANSCODER>, EnclavePolicyAdminCap<TRANSCODER>) {
+    let (mut recording, cap) = recording_with_master(ctx);
     let (policy, policy_cap) = policy<TRANSCODER>(ctx);
     access::grant(&mut recording, &cap, &policy, BLOB_ID, TERMS);
     (recording, cap, policy, policy_cap)
 }
 
-fun identity_of<RecordingShare>(recording: &Recording<RecordingShare>, blob_id: u256): vector<u8> {
+fun identity_of(recording: &Recording, blob_id: u256): vector<u8> {
     let mut id = bcs::to_bytes(&object::id(recording).to_address());
     id.append(bcs::to_bytes(&blob_id));
     id
@@ -101,7 +90,7 @@ fun identity_of<RecordingShare>(recording: &Recording<RecordingShare>, blob_id: 
 
 fun approve_as<Enclave: drop>(
     id: vector<u8>,
-    recording: &Recording<TestShare>,
+    recording: &Recording,
     policy: &EnclavePolicy<Enclave>,
     pk: vector<u8>,
     terms: vector<u8>,
@@ -113,8 +102,8 @@ fun approve_as<Enclave: drop>(
 }
 
 fun finish<Enclave: drop>(
-    recording: Recording<TestShare>,
-    cap: RecordingAdminCap<TestShare>,
+    recording: Recording,
+    cap: RecordingAdminCap,
     policy: EnclavePolicy<Enclave>,
     policy_cap: EnclavePolicyAdminCap<Enclave>,
 ) {
@@ -129,11 +118,11 @@ fun finish<Enclave: drop>(
 #[test]
 fun grant_keeps_the_terms_and_the_trusted_image_and_emits_them() {
     let (recording, cap, policy, policy_cap) = granted(&mut tx_context::dummy());
-    assert!(access::has_grant<_, TRANSCODER>(&recording, BLOB_ID));
-    assert!(!access::has_grant<_, OTHER_ENCLAVE>(&recording, BLOB_ID));
-    assert!(!access::has_grant<_, TRANSCODER>(&recording, OTHER_BLOB_ID));
-    assert_eq!(*access::grant_terms<_, TRANSCODER>(&recording, BLOB_ID), TERMS);
-    assert_eq!(access::grant_policy_version<_, TRANSCODER>(&recording, BLOB_ID), 1);
+    assert!(access::has_grant<TRANSCODER>(&recording, BLOB_ID));
+    assert!(!access::has_grant<OTHER_ENCLAVE>(&recording, BLOB_ID));
+    assert!(!access::has_grant<TRANSCODER>(&recording, OTHER_BLOB_ID));
+    assert_eq!(*access::grant_terms<TRANSCODER>(&recording, BLOB_ID), TERMS);
+    assert_eq!(access::grant_policy_version<TRANSCODER>(&recording, BLOB_ID), 1);
     let events = events_by_type<RecordingMasterGrantedEvent<TRANSCODER>>();
     assert_eq!(events.length(), 1);
     let (
@@ -158,10 +147,10 @@ fun an_equal_grant_emits_nothing_and_another_replaces_it() {
     access::grant(&mut recording, &cap, &policy, BLOB_ID, TERMS);
     assert_eq!(events_by_type<RecordingMasterGrantedEvent<TRANSCODER>>().length(), 1);
     access::grant(&mut recording, &cap, &policy, BLOB_ID, x"01");
-    assert_eq!(*access::grant_terms<_, TRANSCODER>(&recording, BLOB_ID), x"01");
+    assert_eq!(*access::grant_terms<TRANSCODER>(&recording, BLOB_ID), x"01");
     policy.set_pcrs(&policy_cap, pcr(2), pcr(2), pcr(2));
     access::grant(&mut recording, &cap, &policy, BLOB_ID, x"01");
-    assert_eq!(access::grant_policy_version<_, TRANSCODER>(&recording, BLOB_ID), 2);
+    assert_eq!(access::grant_policy_version<TRANSCODER>(&recording, BLOB_ID), 2);
     assert_eq!(events_by_type<RecordingMasterGrantedEvent<TRANSCODER>>().length(), 3);
     finish(recording, cap, policy, policy_cap);
 }
@@ -169,18 +158,18 @@ fun an_equal_grant_emits_nothing_and_another_replaces_it() {
 #[test]
 fun the_longest_terms_are_accepted() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_master<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_master(ctx);
     let (policy, policy_cap) = policy<TRANSCODER>(ctx);
     let terms = vector::tabulate!(64, |i| i as u8);
     access::grant(&mut recording, &cap, &policy, BLOB_ID, terms);
-    assert_eq!(*access::grant_terms<_, TRANSCODER>(&recording, BLOB_ID), terms);
+    assert_eq!(*access::grant_terms<TRANSCODER>(&recording, BLOB_ID), terms);
     finish(recording, cap, policy, policy_cap);
 }
 
 #[test, expected_failure(abort_code = access::ETermsTooLong)]
 fun longer_terms_are_refused() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_master<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_master(ctx);
     let (policy, _policy_cap) = policy<TRANSCODER>(ctx);
     access::grant(&mut recording, &cap, &policy, BLOB_ID, vector::tabulate!(65, |i| i as u8));
     abort
@@ -189,7 +178,7 @@ fun longer_terms_are_refused() {
 #[test, expected_failure(abort_code = access::EMasterNotFound)]
 fun a_grant_for_a_missing_master_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_master<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_master(ctx);
     let (policy, _policy_cap) = policy<TRANSCODER>(ctx);
     access::grant(&mut recording, &cap, &policy, OTHER_BLOB_ID, TERMS);
     abort
@@ -198,9 +187,9 @@ fun a_grant_for_a_missing_master_is_refused() {
 #[test]
 fun revoke_removes_the_grant_and_emits_it_once() {
     let (mut recording, cap, policy, policy_cap) = granted(&mut tx_context::dummy());
-    access::revoke<_, TRANSCODER>(&mut recording, &cap, BLOB_ID);
-    access::revoke<_, TRANSCODER>(&mut recording, &cap, BLOB_ID);
-    assert!(!access::has_grant<_, TRANSCODER>(&recording, BLOB_ID));
+    access::revoke<TRANSCODER>(&mut recording, &cap, BLOB_ID);
+    access::revoke<TRANSCODER>(&mut recording, &cap, BLOB_ID);
+    assert!(!access::has_grant<TRANSCODER>(&recording, BLOB_ID));
     let events = events_by_type<RecordingMasterGrantRevokedEvent<TRANSCODER>>();
     assert_eq!(events.length(), 1);
     let (recording_id, master_blob_id) = access::recording_master_grant_revoked_fields_for_testing(
@@ -214,10 +203,10 @@ fun revoke_removes_the_grant_and_emits_it_once() {
 #[test]
 fun consume_removes_the_grant_and_returns_it() {
     let (mut recording, cap, policy, policy_cap) = granted(&mut tx_context::dummy());
-    let grant = access::consume<_, TRANSCODER>(&mut recording, &cap, BLOB_ID);
+    let grant = access::consume<TRANSCODER>(&mut recording, &cap, BLOB_ID);
     assert_eq!(*grant.terms(), TERMS);
     assert_eq!(grant.policy_version(), 1);
-    assert!(!access::has_grant<_, TRANSCODER>(&recording, BLOB_ID));
+    assert!(!access::has_grant<TRANSCODER>(&recording, BLOB_ID));
     let events = events_by_type<RecordingMasterGrantConsumedEvent<TRANSCODER>>();
     assert_eq!(events.length(), 1);
     let (recording_id, master_blob_id) = access::recording_master_grant_consumed_fields_for_testing(
@@ -230,15 +219,15 @@ fun consume_removes_the_grant_and_returns_it() {
 
 #[test, expected_failure(abort_code = access::EGrantNotFound)]
 fun consuming_a_missing_grant_aborts() {
-    let (mut recording, cap) = recording_with_master<TestShare>(&mut tx_context::dummy());
-    access::consume<_, TRANSCODER>(&mut recording, &cap, BLOB_ID);
+    let (mut recording, cap) = recording_with_master(&mut tx_context::dummy());
+    access::consume<TRANSCODER>(&mut recording, &cap, BLOB_ID);
     abort
 }
 
 #[test, expected_failure(abort_code = access::EGrantNotFound)]
 fun reading_a_missing_grant_aborts() {
-    let (recording, _cap) = recording_with_master<TestShare>(&mut tx_context::dummy());
-    access::grant_terms<_, TRANSCODER>(&recording, BLOB_ID);
+    let (recording, _cap) = recording_with_master(&mut tx_context::dummy());
+    access::grant_terms<TRANSCODER>(&recording, BLOB_ID);
     abort
 }
 
@@ -246,7 +235,7 @@ fun reading_a_missing_grant_aborts() {
 
 #[test]
 fun the_owner_of_a_recording_with_the_master_is_approved() {
-    let (recording, cap) = recording_with_master<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(&mut tx_context::dummy());
     access::seal_approve_for_testing(identity_of(&recording, BLOB_ID), &recording, &cap);
     destroy(recording);
     destroy(cap);
@@ -254,7 +243,7 @@ fun the_owner_of_a_recording_with_the_master_is_approved() {
 
 #[test, expected_failure(abort_code = access::EMasterNotFound)]
 fun the_owner_is_refused_a_blob_the_recording_does_not_hold() {
-    let (recording, cap) = recording_with_master<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(&mut tx_context::dummy());
     access::seal_approve_for_testing(identity_of(&recording, OTHER_BLOB_ID), &recording, &cap);
     abort
 }
@@ -262,15 +251,15 @@ fun the_owner_is_refused_a_blob_the_recording_does_not_hold() {
 #[test, expected_failure(abort_code = access::EWrongRecording)]
 fun another_recording_holding_the_same_blob_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (victim, _victim_cap) = recording_with_master<TestShare>(ctx);
-    let (copycat, copycat_cap) = recording_with_master<OtherShare>(ctx);
+    let (victim, _victim_cap) = recording_with_master(ctx);
+    let (copycat, copycat_cap) = recording_with_master(ctx);
     access::seal_approve_for_testing(identity_of(&victim, BLOB_ID), &copycat, &copycat_cap);
     abort
 }
 
 #[test, expected_failure(abort_code = access::EInvalidIdentity)]
 fun an_identity_with_trailing_bytes_is_refused() {
-    let (recording, cap) = recording_with_master<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(&mut tx_context::dummy());
     let mut id = identity_of(&recording, BLOB_ID);
     id.push_back(0);
     access::seal_approve_for_testing(id, &recording, &cap);
@@ -279,7 +268,7 @@ fun an_identity_with_trailing_bytes_is_refused() {
 
 #[test, expected_failure(abort_code = bcs::EOutOfRange)]
 fun a_truncated_identity_is_refused() {
-    let (recording, cap) = recording_with_master<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(&mut tx_context::dummy());
     let mut id = identity_of(&recording, BLOB_ID);
     id.pop_back();
     access::seal_approve_for_testing(id, &recording, &cap);
@@ -298,7 +287,7 @@ fun a_current_enclave_with_the_granted_terms_is_approved() {
 #[test, expected_failure(abort_code = access::EGrantNotFound)]
 fun an_enclave_without_a_grant_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (recording, _cap) = recording_with_master<TestShare>(ctx);
+    let (recording, _cap) = recording_with_master(ctx);
     let (policy, _policy_cap) = policy<TRANSCODER>(ctx);
     approve_as(identity_of(&recording, BLOB_ID), &recording, &policy, PK, TERMS, PK_ADDRESS);
     abort
@@ -316,7 +305,7 @@ fun an_enclave_of_another_type_is_refused() {
 #[test, expected_failure(abort_code = access::EGrantNotFound)]
 fun a_revoked_grant_is_refused() {
     let (mut recording, cap, policy, _policy_cap) = granted(&mut tx_context::dummy());
-    access::revoke<_, TRANSCODER>(&mut recording, &cap, BLOB_ID);
+    access::revoke<TRANSCODER>(&mut recording, &cap, BLOB_ID);
     approve_as(identity_of(&recording, BLOB_ID), &recording, &policy, PK, TERMS, PK_ADDRESS);
     abort
 }
@@ -347,7 +336,7 @@ fun an_unregistered_key_is_refused() {
 #[test, expected_failure(abort_code = access::EEnclaveNotCurrent)]
 fun a_key_registered_under_another_image_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_master<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_master(ctx);
     let (mut policy, policy_cap) = enclave::new_for_testing<TRANSCODER>(ctx);
     policy.set_pcrs(&policy_cap, pcr(1), pcr(1), pcr(1));
     policy.register_for_testing(PK, 0);
@@ -374,7 +363,46 @@ fun an_enclave_is_refused_a_blob_the_recording_does_not_hold() {
 fun an_enclave_is_refused_another_recordings_identity() {
     let ctx = &mut tx_context::dummy();
     let (recording, _cap, policy, _policy_cap) = granted(ctx);
-    let (other, _other_cap) = recording_with_master<OtherShare>(ctx);
+    let (other, _other_cap) = recording_with_master(ctx);
     approve_as(identity_of(&other, BLOB_ID), &recording, &policy, PK, TERMS, PK_ADDRESS);
+    abort
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = access::EUnauthorized)]
+fun seal_approve_rejects_another_recordings_cap() {
+    let ctx = &mut tx_context::dummy();
+    let (victim, _victim_cap) = recording_with_master(ctx);
+    let (_other, other_cap) = recording_with_master(ctx);
+    access::seal_approve_for_testing(identity_of(&victim, BLOB_ID), &victim, &other_cap);
+    abort
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun grant_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, _cap) = recording_with_master(ctx);
+    let (_other, other_cap) = recording_with_master(ctx);
+    let (policy, _policy_cap) = policy<TRANSCODER>(ctx);
+    access::grant(&mut rec, &other_cap, &policy, BLOB_ID, TERMS);
+    abort
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun revoke_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, _cap, _policy, _policy_cap) = granted(ctx);
+    let (_other, other_cap) = recording_with_master(ctx);
+    access::revoke<TRANSCODER>(&mut rec, &other_cap, BLOB_ID);
+    abort
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun consume_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, _cap, _policy, _policy_cap) = granted(ctx);
+    let (_other, other_cap) = recording_with_master(ctx);
+    let _grant = access::consume<TRANSCODER>(&mut rec, &other_cap, BLOB_ID);
     abort
 }

@@ -37,7 +37,7 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.mainnet.audio_transcoder]
 source = { root = true }
 use_environment = "mainnet"
-manifest_digest = "E980DFEB08C92852323380CFB29D01A418B0C927F032339586A0721BA6FB6183"
+manifest_digest = "9494A2CC3834D1F40ADF8867DBEA6DC87A2E9C8E4D31C152FCA615533FF88D01"
 deps = { audio = "audio", audio_channel_layout = "audio_channel_layout", audio_format_pcm = "audio_format_pcm", audio_verifier = "audio_verifier", enclave = "enclave", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", recording_master_access = "recording_master_access", recording_transcode = "recording_transcode", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.mainnet.audio_verifier]
@@ -46,12 +46,6 @@ use_environment = "mainnet"
 manifest_digest = "B7ED4437622053D1F66B33372DB94D00399A540E399ECAD5392337D613EB9DDD"
 deps = { audio = "audio", audio_channel_layout = "audio_channel_layout", audio_format_pcm = "audio_format_pcm", enclave = "enclave", ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
-[pinned.mainnet.composition_share]
-source = { git = "https://github.com/misofm/music-protocol.git", subdir = "templates/composition_share", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
-use_environment = "mainnet"
-manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
-deps = { std = "MoveStdlib", sui = "Sui" }
-
 [pinned.mainnet.enclave]
 source = { local = "../enclave" }
 use_environment = "mainnet"
@@ -59,10 +53,10 @@ manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5E
 deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.mainnet.miso_music]
-source = { git = "https://github.com/misofm/music-protocol.git", subdir = ".", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
+source = { local = "../../music-protocol" }
 use_environment = "mainnet"
-manifest_digest = "60EA4943311B6C999F949E172990E20A9DF3950B67D091B2C508DE84038E256F"
-deps = { composition_share = "composition_share", recording_share = "recording_share", share = "share", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
+deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.mainnet.ori]
 source = { git = "https://github.com/unconfirmedlabs/ori.git", subdir = "move", rev = "a3a134ae69a4861030a05ae22f21e67a7b91faf9" }
@@ -73,32 +67,20 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.mainnet.recording_master]
 source = { local = "../recording_master" }
 use_environment = "mainnet"
-manifest_digest = "826D5A858B9DB3CA7E23C3C014D918C03A7C408B1260A2FC32BD980B22E458DC"
+manifest_digest = "69D93744481954401CE5A59D2318F5366C54A185F6822FAB4EAA423F5A136FDA"
 deps = { audio = "audio", miso_music = "miso_music", ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.mainnet.recording_master_access]
 source = { local = "../recording_master_access" }
 use_environment = "mainnet"
-manifest_digest = "88D6EECE58E7ED5A93A3167D660013D7D477E9642893CC22CF2CEC7CAB5C16FB"
+manifest_digest = "E71BA8C0B0D9896B0E491D74234C1081220114D64551B168E62856C2472BB5D9"
 deps = { audio = "audio", enclave = "enclave", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
-
-[pinned.mainnet.recording_share]
-source = { git = "https://github.com/misofm/music-protocol.git", subdir = "templates/recording_share", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
-use_environment = "mainnet"
-manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
-deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.mainnet.recording_transcode]
 source = { local = "../recording_transcode" }
 use_environment = "mainnet"
-manifest_digest = "E427054E288DA91C87F81316941C1ECE99236CEC4308351DBE00DFF4B14E9C36"
+manifest_digest = "462AA7F332AD6337D8E9CAF3793F8CA6560D8438809CD429DEAFDF55D602C776"
 deps = { audio = "audio", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
-
-[pinned.mainnet.share]
-source = { git = "https://github.com/unconfirmedlabs/share.git", subdir = ".", rev = "5db01f7816658fccea5a0f95e28e0accef42a381" }
-use_environment = "mainnet"
-manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
-deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.MoveStdlib]
 source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/move-stdlib", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
@@ -133,7 +115,7 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.testnet.audio_transcoder]
 source = { root = true }
 use_environment = "testnet"
-manifest_digest = "79973374EAB4DF15F9A268B582C2F491A1461C5D7A59EA0F7159FEE7E1AA058A"
+manifest_digest = "E9BD73ECBFD7717E3F7163B81A86829829211F15A876BC54350822163ADA20AA"
 deps = { audio = "audio", audio_channel_layout = "audio_channel_layout", audio_format_pcm = "audio_format_pcm", audio_verifier = "audio_verifier", enclave = "enclave", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", recording_master_access = "recording_master_access", recording_transcode = "recording_transcode", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.audio_verifier]
@@ -142,12 +124,6 @@ use_environment = "testnet"
 manifest_digest = "595188961C279EAF77957D374D945B36C6AA8F004B2465111297F31C6D55FA41"
 deps = { audio = "audio", audio_channel_layout = "audio_channel_layout", audio_format_pcm = "audio_format_pcm", enclave = "enclave", ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
-[pinned.testnet.composition_share]
-source = { git = "https://github.com/misofm/music-protocol.git", subdir = "templates/composition_share", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
-use_environment = "testnet"
-manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
-deps = { std = "MoveStdlib", sui = "Sui" }
-
 [pinned.testnet.enclave]
 source = { local = "../enclave" }
 use_environment = "testnet"
@@ -155,10 +131,10 @@ manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332
 deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.miso_music]
-source = { git = "https://github.com/misofm/music-protocol.git", subdir = ".", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
+source = { local = "../../music-protocol" }
 use_environment = "testnet"
-manifest_digest = "E6E51EF328A098632470F9CB2A41D226A866A078986BA9138D7887E8E87F6CD7"
-deps = { composition_share = "composition_share", recording_share = "recording_share", share = "share", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
+deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.ori]
 source = { git = "https://github.com/unconfirmedlabs/ori.git", subdir = "move", rev = "a3a134ae69a4861030a05ae22f21e67a7b91faf9" }
@@ -169,29 +145,17 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.testnet.recording_master]
 source = { local = "../recording_master" }
 use_environment = "testnet"
-manifest_digest = "F991D9954BE035E9BAF1E82616A3D3F85D31F118CE63496F48967DF042007C01"
+manifest_digest = "45D0AE88EACA2F361733B102DFDA881FBD3F013AE82DD1AF9485560AC96BAC66"
 deps = { audio = "audio", miso_music = "miso_music", ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.recording_master_access]
 source = { local = "../recording_master_access" }
 use_environment = "testnet"
-manifest_digest = "0614F80F4201D43F1F63778EE36CCCF404489C3C69E20F1E966185C228BBFC17"
+manifest_digest = "64B1E338F049F075CE64763345DAA64BA335957971E9DA93FD5A114E4B5F0C7C"
 deps = { audio = "audio", enclave = "enclave", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
-
-[pinned.testnet.recording_share]
-source = { git = "https://github.com/misofm/music-protocol.git", subdir = "templates/recording_share", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
-use_environment = "testnet"
-manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
-deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.recording_transcode]
 source = { local = "../recording_transcode" }
 use_environment = "testnet"
-manifest_digest = "0DDDF3EBF3BBB943AD59B3C5017E4E5ECADA9E925D70D92CFD65A9BDC373D101"
+manifest_digest = "EDA3B8F422C3794CEE9C627C9EDCE1CB88097CACB98BC5B244AD149A169D4367"
 deps = { audio = "audio", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
-
-[pinned.testnet.share]
-source = { git = "https://github.com/unconfirmedlabs/share.git", subdir = ".", rev = "5db01f7816658fccea5a0f95e28e0accef42a381" }
-use_environment = "testnet"
-manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
-deps = { std = "MoveStdlib", sui = "Sui" }

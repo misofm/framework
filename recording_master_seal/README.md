@@ -36,7 +36,7 @@ bytes.
 
 | Function | Description | Aborts |
 |---|---|---|
-| `seal_approve<RecordingShare>(id, recording, cap)` | Passes when `id` names `recording` and a blob that `recording` holds as a master. `cap` is the recording's `&RecordingAdminCap<RecordingShare>` | `EWrongRecording` (0), `EInvalidIdentity` (1), `EMasterNotFound` (2); `EOutOfRange` at `sui::bcs` |
+| `seal_approve(id, recording, cap)` | Passes when `cap.recording_id() == object::id(recording)`, `id` names `recording`, and `recording` holds that blob as a master. `cap` is the recording's ID-bound `&RecordingAdminCap` | `EWrongRecording` (0), `EInvalidIdentity` (1), `EMasterNotFound` (2), `EUnauthorized` (3); `EOutOfRange` at `sui::bcs` |
 
 It is `entry` and not `public`, as Seal requires.
 
@@ -51,6 +51,7 @@ None: the policy changes no state.
 | 0 | `EWrongRecording` | The identity's first 32 bytes are not `recording`'s ID |
 | 1 | `EInvalidIdentity` | Bytes follow the blob ID |
 | 2 | `EMasterNotFound` | `recording` holds no master under the identity's blob ID |
+| 3 | `EUnauthorized` | `cap` is not the admin cap for `recording` |
 
 An identity shorter than 64 bytes aborts with `EOutOfRange` (0) at
 `sui::bcs`.
@@ -70,15 +71,13 @@ An identity shorter than 64 bytes aborts with `EOutOfRange` (0) at
 
 - **The caller must own the cap directly.** Seal key servers dry-run the PTB
   with the requester's address as sender, and an owned object only resolves
-  for its owner. `RecordingShare` binds the cap to the recording, because core
-  allows one Recording per share type. A cap held by a Party or a `vault` can't
+  for its owner. `seal_approve` checks `cap.recording_id() == object::id(recording)`
+  (`EUnauthorized` on mismatch). A cap held by a Party or a `vault` can't
   approve yet; that is a later extension.
-- **Seal PTBs call only `seal_approve`,** with `id` as a pure input, the shared
-  `Recording<RecordingShare>` and the owned cap as objects, and
-  `RecordingShare` as the type argument.
-- **The encrypting side must know the recording ID.** It is
-  `miso_music::recording::derive_address<RecordingShare>(registry)`, which is
-  known once the share type is published, before the Recording exists.
+- **Seal PTBs call only `seal_approve`,** with `id` as a pure input and the shared
+  `Recording` and the owned cap as objects.
+- **The encrypting side must know the recording ID.** Create the `Recording`
+  before encrypting, or pass its ID once allocated.
 - **Removing the master stops new key requests.** Keys already fetched keep
   working. Transferring the cap moves the right to decrypt.
 - **Key servers read the full node's latest state,** so a change to a master

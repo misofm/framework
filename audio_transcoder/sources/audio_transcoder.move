@@ -71,10 +71,10 @@ public fun transcode_terms(start_sample: u64, end_sample: u64): vector<u8> {
     terms
 }
 
-public fun verify_transcode<RecordingShare>(
+public fun verify_transcode(
     policy: &EnclavePolicy<AUDIO_TRANSCODER>,
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     recording_id: address,
     master_blob_id: u256,
     source_pcm_digest: vector<u8>,
@@ -104,12 +104,12 @@ public fun verify_transcode<RecordingShare>(
         &signature,
     );
     assert!(recording_id == object::id(recording).to_address(), EWrongRecording);
-    let master = recording_master::master<RecordingShare, AudioVerifier, Pcm, ChannelLayout>(
+    let master = recording_master::master<AudioVerifier, Pcm, ChannelLayout>(
         recording,
         master_blob_id,
     );
     assert!(master.format().digest() == &source_pcm_digest, ESourceMismatch);
-    let grant = recording_master_access::consume<RecordingShare, AUDIO_TRANSCODER>(
+    let grant = recording_master_access::consume<AUDIO_TRANSCODER>(
         recording,
         cap,
         master_blob_id,
@@ -137,15 +137,15 @@ public fun verify_transcode<RecordingShare>(
 
 // === Admin Functions ===
 
-public fun request_transcode<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun request_transcode(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     policy: &EnclavePolicy<AUDIO_TRANSCODER>,
     master_blob_id: u256,
     start_sample: u64,
     end_sample: u64,
 ) {
-    let master = recording_master::master<RecordingShare, AudioVerifier, Pcm, ChannelLayout>(
+    let master = recording_master::master<AudioVerifier, Pcm, ChannelLayout>(
         recording,
         master_blob_id,
     );

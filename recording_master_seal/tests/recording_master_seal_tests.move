@@ -14,10 +14,6 @@ use sui::bcs;
 
 // === Test Types ===
 
-public struct TestShare() has drop;
-
-public struct OtherShare() has drop;
-
 public struct TestAudioVerifier() has drop;
 
 public struct TestFormat() has copy, drop, store;
@@ -44,11 +40,8 @@ fun master(blob_id: u256): Audio<TestAudioVerifier, TestFormat, TestLayout> {
     )
 }
 
-fun recording_with_master<Share>(
-    blob_id: u256,
-    ctx: &mut TxContext,
-): (Recording<Share>, RecordingAdminCap<Share>) {
-    let (mut recording, cap) = recording::new_for_testing<Share>(
+fun recording_with_master(blob_id: u256, ctx: &mut TxContext): (Recording, RecordingAdminCap) {
+    let (mut recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -62,11 +55,11 @@ fun identity(recording_id: address, blob_id: u256): vector<u8> {
     id
 }
 
-fun identity_of<Share>(recording: &Recording<Share>, blob_id: u256): vector<u8> {
+fun identity_of(recording: &Recording, blob_id: u256): vector<u8> {
     identity(object::id(recording).to_address(), blob_id)
 }
 
-fun finish<Share>(recording: Recording<Share>, cap: RecordingAdminCap<Share>) {
+fun finish(recording: Recording, cap: RecordingAdminCap) {
     destroy(recording);
     destroy(cap);
 }
@@ -84,14 +77,14 @@ fun the_identity_is_the_recording_then_the_little_endian_blob_id() {
 
 #[test]
 fun the_owner_of_a_recording_with_the_master_is_approved() {
-    let (recording, cap) = recording_with_master<TestShare>(BLOB_ID, &mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(BLOB_ID, &mut tx_context::dummy());
     seal::seal_approve_for_testing(identity_of(&recording, BLOB_ID), &recording, &cap);
     finish(recording, cap);
 }
 
 #[test]
 fun each_master_of_a_recording_is_approved() {
-    let (mut recording, cap) = recording_with_master<TestShare>(
+    let (mut recording, cap) = recording_with_master(
         BLOB_ID,
         &mut tx_context::dummy(),
     );
@@ -105,18 +98,18 @@ fun each_master_of_a_recording_is_approved() {
 
 #[test, expected_failure(abort_code = seal::EMasterNotFound)]
 fun a_blob_the_recording_does_not_hold_is_refused() {
-    let (recording, cap) = recording_with_master<TestShare>(BLOB_ID, &mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(BLOB_ID, &mut tx_context::dummy());
     seal::seal_approve_for_testing(identity_of(&recording, OTHER_BLOB_ID), &recording, &cap);
     abort
 }
 
 #[test, expected_failure(abort_code = seal::EMasterNotFound)]
 fun a_removed_master_is_refused() {
-    let (mut recording, cap) = recording_with_master<TestShare>(
+    let (mut recording, cap) = recording_with_master(
         BLOB_ID,
         &mut tx_context::dummy(),
     );
-    let removed = recording_master::remove_master<_, TestAudioVerifier, TestFormat, TestLayout>(
+    let removed = recording_master::remove_master<TestAudioVerifier, TestFormat, TestLayout>(
         &mut recording,
         &cap,
         BLOB_ID,
@@ -128,7 +121,7 @@ fun a_removed_master_is_refused() {
 
 #[test, expected_failure(abort_code = seal::EMasterNotFound)]
 fun a_big_endian_blob_id_is_refused() {
-    let (recording, cap) = recording_with_master<TestShare>(BLOB_ID, &mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(BLOB_ID, &mut tx_context::dummy());
     let mut id = bcs::to_bytes(&object::id(&recording).to_address());
     let blob_id = BLOB_ID;
     let mut blob = bcs::to_bytes(&blob_id);
@@ -141,8 +134,8 @@ fun a_big_endian_blob_id_is_refused() {
 #[test, expected_failure(abort_code = seal::EWrongRecording)]
 fun another_recording_holding_the_same_blob_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (victim, victim_cap) = recording_with_master<TestShare>(BLOB_ID, ctx);
-    let (copycat, copycat_cap) = recording_with_master<OtherShare>(BLOB_ID, ctx);
+    let (victim, victim_cap) = recording_with_master(BLOB_ID, ctx);
+    let (copycat, copycat_cap) = recording_with_master(BLOB_ID, ctx);
     seal::seal_approve_for_testing(identity_of(&victim, BLOB_ID), &copycat, &copycat_cap);
     finish(victim, victim_cap);
     abort
@@ -150,7 +143,7 @@ fun another_recording_holding_the_same_blob_is_refused() {
 
 #[test, expected_failure(abort_code = seal::EInvalidIdentity)]
 fun an_identity_with_trailing_bytes_is_refused() {
-    let (recording, cap) = recording_with_master<TestShare>(BLOB_ID, &mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(BLOB_ID, &mut tx_context::dummy());
     let mut id = identity_of(&recording, BLOB_ID);
     id.push_back(0);
     seal::seal_approve_for_testing(id, &recording, &cap);
@@ -159,7 +152,7 @@ fun an_identity_with_trailing_bytes_is_refused() {
 
 #[test, expected_failure(abort_code = bcs::EOutOfRange)]
 fun a_truncated_identity_is_refused() {
-    let (recording, cap) = recording_with_master<TestShare>(BLOB_ID, &mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(BLOB_ID, &mut tx_context::dummy());
     let mut id = identity_of(&recording, BLOB_ID);
     id.pop_back();
     seal::seal_approve_for_testing(id, &recording, &cap);
@@ -168,8 +161,18 @@ fun a_truncated_identity_is_refused() {
 
 #[test, expected_failure(abort_code = seal::EWrongRecording)]
 fun a_blob_id_alone_is_refused() {
-    let (recording, cap) = recording_with_master<TestShare>(BLOB_ID, &mut tx_context::dummy());
+    let (recording, cap) = recording_with_master(BLOB_ID, &mut tx_context::dummy());
     let blob_id = BLOB_ID;
     seal::seal_approve_for_testing(bcs::to_bytes(&blob_id), &recording, &cap);
     abort
+}
+
+#[test, expected_failure(abort_code = seal::EUnauthorized)]
+fun another_recordings_cap_is_refused() {
+    let ctx = &mut tx_context::dummy();
+    let (victim, victim_cap) = recording_with_master(BLOB_ID, ctx);
+    let (other, other_cap) = recording_with_master(BLOB_ID, ctx);
+    seal::seal_approve_for_testing(identity_of(&victim, BLOB_ID), &victim, &other_cap);
+    finish(victim, victim_cap);
+    finish(other, other_cap);
 }

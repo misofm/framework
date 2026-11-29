@@ -19,6 +19,7 @@ const ETermsMismatch: u64 = 5;
 const EImageChanged: u64 = 6;
 const EEnclaveNotCurrent: u64 = 7;
 const EWrongSender: u64 = 8;
+const EUnauthorized: u64 = 9;
 
 // === Constants ===
 
@@ -56,25 +57,16 @@ public struct RecordingMasterGrantConsumedEvent<phantom Enclave> has copy, drop 
 
 // === View Functions ===
 
-public fun has_grant<RecordingShare, Enclave>(
-    recording: &Recording<RecordingShare>,
-    master_blob_id: u256,
-): bool {
+public fun has_grant<Enclave>(recording: &Recording, master_blob_id: u256): bool {
     df::exists(recording.uid(), RecordingMasterGrantKey<Enclave>(master_blob_id))
 }
 
-public fun grant_terms<RecordingShare, Enclave>(
-    recording: &Recording<RecordingShare>,
-    master_blob_id: u256,
-): &vector<u8> {
-    &grant_of<RecordingShare, Enclave>(recording, master_blob_id).terms
+public fun grant_terms<Enclave>(recording: &Recording, master_blob_id: u256): &vector<u8> {
+    &grant_of<Enclave>(recording, master_blob_id).terms
 }
 
-public fun grant_policy_version<RecordingShare, Enclave>(
-    recording: &Recording<RecordingShare>,
-    master_blob_id: u256,
-): u64 {
-    grant_of<RecordingShare, Enclave>(recording, master_blob_id).policy_version
+public fun grant_policy_version<Enclave>(recording: &Recording, master_blob_id: u256): u64 {
+    grant_of<Enclave>(recording, master_blob_id).policy_version
 }
 
 public fun terms(grant: &RecordingMasterGrant): &vector<u8> {
@@ -91,9 +83,9 @@ public fun max_terms_length(): u64 {
 
 // === Admin Functions ===
 
-public fun grant<RecordingShare, Enclave: drop>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun grant<Enclave: drop>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     policy: &EnclavePolicy<Enclave>,
     master_blob_id: u256,
     terms: vector<u8>,
@@ -122,9 +114,9 @@ public fun grant<RecordingShare, Enclave: drop>(
     });
 }
 
-public fun revoke<RecordingShare, Enclave>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun revoke<Enclave>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     master_blob_id: u256,
 ) {
     let recording_id = object::id(recording);
@@ -135,9 +127,9 @@ public fun revoke<RecordingShare, Enclave>(
     emit(RecordingMasterGrantRevokedEvent<Enclave> { recording_id, master_blob_id });
 }
 
-public fun consume<RecordingShare, Enclave>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun consume<Enclave>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     master_blob_id: u256,
 ): RecordingMasterGrant {
     let recording_id = object::id(recording);
@@ -151,24 +143,21 @@ public fun consume<RecordingShare, Enclave>(
 
 // === Private Functions ===
 
-entry fun seal_approve<RecordingShare>(
-    id: vector<u8>,
-    recording: &Recording<RecordingShare>,
-    _: &RecordingAdminCap<RecordingShare>,
-) {
+entry fun seal_approve(id: vector<u8>, recording: &Recording, cap: &RecordingAdminCap) {
+    assert!(cap.recording_id() == object::id(recording), EUnauthorized);
     let _ = master_of(id, recording);
 }
 
-entry fun seal_approve_enclave<RecordingShare, Enclave: drop>(
+entry fun seal_approve_enclave<Enclave: drop>(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
+    recording: &Recording,
     policy: &EnclavePolicy<Enclave>,
     pk: vector<u8>,
     terms: vector<u8>,
     ctx: &TxContext,
 ) {
     let master_blob_id = master_of(id, recording);
-    let grant = grant_of<RecordingShare, Enclave>(recording, master_blob_id);
+    let grant = grant_of<Enclave>(recording, master_blob_id);
     assert!(grant.terms == terms, ETermsMismatch);
     assert!(policy.version() == grant.policy_version, EImageChanged);
     assert!(policy.is_registered(pk), EEnclaveNotCurrent);
@@ -176,15 +165,12 @@ entry fun seal_approve_enclave<RecordingShare, Enclave: drop>(
     assert!(ctx.sender() == ed25519_address(pk), EWrongSender);
 }
 
-fun grant_of<RecordingShare, Enclave>(
-    recording: &Recording<RecordingShare>,
-    master_blob_id: u256,
-): &RecordingMasterGrant {
-    assert!(has_grant<RecordingShare, Enclave>(recording, master_blob_id), EGrantNotFound);
+fun grant_of<Enclave>(recording: &Recording, master_blob_id: u256): &RecordingMasterGrant {
+    assert!(has_grant<Enclave>(recording, master_blob_id), EGrantNotFound);
     df::borrow(recording.uid(), RecordingMasterGrantKey<Enclave>(master_blob_id))
 }
 
-fun master_of<RecordingShare>(id: vector<u8>, recording: &Recording<RecordingShare>): u256 {
+fun master_of(id: vector<u8>, recording: &Recording): u256 {
     let mut id = bcs::new(id);
     assert!(id.peel_address() == object::id(recording).to_address(), EWrongRecording);
     let master_blob_id = id.peel_u256();
@@ -201,18 +187,18 @@ fun ed25519_address(mut pk: vector<u8>): address {
 // === Test Functions ===
 
 #[test_only]
-public fun seal_approve_for_testing<RecordingShare>(
+public fun seal_approve_for_testing(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+    recording: &Recording,
+    cap: &RecordingAdminCap,
 ) {
     seal_approve(id, recording, cap)
 }
 
 #[test_only]
-public fun seal_approve_enclave_for_testing<RecordingShare, Enclave: drop>(
+public fun seal_approve_enclave_for_testing<Enclave: drop>(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
+    recording: &Recording,
     policy: &EnclavePolicy<Enclave>,
     pk: vector<u8>,
     terms: vector<u8>,

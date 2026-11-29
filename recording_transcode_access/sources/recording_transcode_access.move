@@ -17,24 +17,26 @@ const ETranscodeNotFound: u64 = 2;
 const EStaleQuilt: u64 = 3;
 const ENotOwner: u64 = 4;
 const EReleaseNotAuthorized: u64 = 5;
+const EUnauthorized: u64 = 6;
 
 // === Private Functions ===
 
-entry fun seal_approve_owner<RecordingShare, Transcoder>(
+entry fun seal_approve_owner<Transcoder>(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
-    _: &RecordingAdminCap<RecordingShare>,
+    recording: &Recording,
+    cap: &RecordingAdminCap,
 ) {
-    assert_identity<RecordingShare, Transcoder>(id, recording);
+    assert!(cap.recording_id() == object::id(recording), EUnauthorized);
+    assert_identity<Transcoder>(id, recording);
 }
 
-entry fun seal_approve_record<RecordingShare, Transcoder>(
+entry fun seal_approve_record<Transcoder>(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
+    recording: &Recording,
     access: &RecordAccess,
     ctx: &TxContext,
 ) {
-    assert_identity<RecordingShare, Transcoder>(id, recording);
+    assert_identity<Transcoder>(id, recording);
     assert!(access.owner() == ctx.sender(), ENotOwner);
     assert!(
         release_license::has_release_authorization(recording, access.release_id()),
@@ -42,17 +44,14 @@ entry fun seal_approve_record<RecordingShare, Transcoder>(
     );
 }
 
-fun assert_identity<RecordingShare, Transcoder>(
-    id: vector<u8>,
-    recording: &Recording<RecordingShare>,
-) {
+fun assert_identity<Transcoder>(id: vector<u8>, recording: &Recording) {
     let mut id = bcs::new(id);
     assert!(id.peel_address() == object::id(recording).to_address(), EWrongRecording);
     let master_blob_id = id.peel_u256();
     let quilt_blob_id = id.peel_u256();
     assert!(id.into_remainder_bytes().is_empty(), EInvalidIdentity);
     assert!(recording_transcode::has_transcode(recording, master_blob_id), ETranscodeNotFound);
-    let transcode = recording_transcode::transcode<RecordingShare, Transcoder>(
+    let transcode = recording_transcode::transcode<Transcoder>(
         recording,
         master_blob_id,
     );
@@ -62,20 +61,20 @@ fun assert_identity<RecordingShare, Transcoder>(
 // === Test Functions ===
 
 #[test_only]
-public fun seal_approve_owner_for_testing<RecordingShare, Transcoder>(
+public fun seal_approve_owner_for_testing<Transcoder>(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+    recording: &Recording,
+    cap: &RecordingAdminCap,
 ) {
-    seal_approve_owner<RecordingShare, Transcoder>(id, recording, cap)
+    seal_approve_owner<Transcoder>(id, recording, cap)
 }
 
 #[test_only]
-public fun seal_approve_record_for_testing<RecordingShare, Transcoder>(
+public fun seal_approve_record_for_testing<Transcoder>(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
+    recording: &Recording,
     access: &RecordAccess,
     ctx: &mut TxContext,
 ) {
-    seal_approve_record<RecordingShare, Transcoder>(id, recording, access, ctx)
+    seal_approve_record<Transcoder>(id, recording, access, ctx)
 }

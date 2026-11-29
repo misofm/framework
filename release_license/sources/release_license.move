@@ -195,10 +195,7 @@ public fun derive_address(release: &Release): address {
     derived_object::derive_address(object::id(release), ReleaseLicenseKey())
 }
 
-public fun has_release_authorization<RecordingShare>(
-    recording: &Recording<RecordingShare>,
-    release_id: ID,
-): bool {
+public fun has_release_authorization(recording: &Recording, release_id: ID): bool {
     df::exists(recording.uid(), ReleaseAuthorizationKey(release_id))
 }
 
@@ -235,10 +232,10 @@ public fun set_splits(self: &mut ReleaseLicense, cap: &ReleaseAdminCap, splits: 
     });
 }
 
-public fun authorize<RecordingShare>(
+public fun authorize(
     self: &mut ReleaseLicense,
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     release: &Release,
     splits: vector<BPS>,
 ) {
@@ -267,11 +264,7 @@ public fun authorize<RecordingShare>(
     }
 }
 
-public fun revoke<RecordingShare>(
-    self: &mut ReleaseLicense,
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-) {
+public fun revoke(self: &mut ReleaseLicense, recording: &mut Recording, cap: &RecordingAdminCap) {
     let uid = recording.uid_mut(cap);
     assert!(!self.is_authorized(), ELicenseAlreadyAuthorized);
     let release_id = self.release_id;

@@ -25,8 +25,6 @@ use sui::{dynamic_field, event, test_scenario};
 
 // === Test Types ===
 
-public struct TestShare() has drop;
-
 public struct OtherMasterVerifier() has drop;
 
 // === Constants ===
@@ -110,10 +108,8 @@ fun policy<Enclave: drop>(
     (policy, cap)
 }
 
-fun recording_with_master(
-    ctx: &mut TxContext,
-): (Recording<TestShare>, RecordingAdminCap<TestShare>) {
-    let (mut recording, cap) = recording::new_for_testing<TestShare>(
+fun recording_with_master(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
+    let (mut recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -139,8 +135,8 @@ fun recording_with_master(
 }
 
 public struct World {
-    recording: Recording<TestShare>,
-    cap: RecordingAdminCap<TestShare>,
+    recording: Recording,
+    cap: RecordingAdminCap,
     policy: EnclavePolicy<AUDIO_TRANSCODER>,
     policy_cap: EnclavePolicyAdminCap<AUDIO_TRANSCODER>,
 }
@@ -236,12 +232,12 @@ fun the_terms_are_the_range_as_two_little_endian_u64s() {
 #[test]
 fun request_transcode_grants_the_transcoder_the_range_at_the_current_image() {
     let world = requested(&mut tx_context::dummy());
-    let terms = recording_master_access::grant_terms<_, AUDIO_TRANSCODER>(
+    let terms = recording_master_access::grant_terms<AUDIO_TRANSCODER>(
         &world.recording,
         MASTER_BLOB_ID,
     );
     assert_eq!(*terms, audio_transcoder::transcode_terms(PREVIEW_START, PREVIEW_END));
-    let version = recording_master_access::grant_policy_version<_, AUDIO_TRANSCODER>(
+    let version = recording_master_access::grant_policy_version<AUDIO_TRANSCODER>(
         &world.recording,
         MASTER_BLOB_ID,
     );
@@ -294,7 +290,7 @@ fun verify_transcode_returns_the_transcode_and_consumes_the_grant() {
     assert_eq!(transcode.preview().preview_data().blob_id(), PREVIEW_BLOB_ID);
     assert!(!transcode.preview().preview_data().blob_confidentiality().is_encrypted());
     assert!(
-        !recording_master_access::has_grant<_, AUDIO_TRANSCODER>(&world.recording, MASTER_BLOB_ID),
+        !recording_master_access::has_grant<AUDIO_TRANSCODER>(&world.recording, MASTER_BLOB_ID),
     );
     let World { recording, cap, .. } = &mut world;
     recording_transcode::add_transcode(recording, cap, MASTER_BLOB_ID, transcode);
@@ -397,7 +393,7 @@ fun verify_transcode_rejects_a_range_the_owner_did_not_grant() {
 fun verify_transcode_rejects_a_revoked_grant() {
     let mut world = requested(&mut tx_context::dummy());
     let World { recording, cap, .. } = &mut world;
-    recording_master_access::revoke<_, AUDIO_TRANSCODER>(recording, cap, MASTER_BLOB_ID);
+    recording_master_access::revoke<AUDIO_TRANSCODER>(recording, cap, MASTER_BLOB_ID);
     destroy(verify(&mut world, signed()));
     abort
 }
@@ -413,7 +409,7 @@ fun the_same_signature_cannot_verify_twice() {
 #[test, expected_failure(abort_code = recording_master::EMasterNotFound)]
 fun verify_transcode_rejects_a_recording_without_that_master() {
     let ctx = &mut tx_context::dummy();
-    let (recording, cap) = recording::new_for_testing<TestShare>(
+    let (recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -426,7 +422,7 @@ fun verify_transcode_rejects_a_recording_without_that_master() {
 #[test, expected_failure(abort_code = dynamic_field::EFieldTypeMismatch)]
 fun verify_transcode_rejects_a_master_from_another_verifier() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording::new_for_testing<TestShare>(
+    let (mut recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -449,4 +445,55 @@ fun verify_transcode_rejects_an_empty_sealed_dek() {
     facts.sealed_dek = vector[];
     facts.signature = EMPTY_SEALED_DEK_SIGNATURE;
     verify_with(facts);
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun request_transcode_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let mut world = requested(ctx);
+    let (_other, other_cap) = recording::new_for_testing(
+        object::id_from_address(@0xC0FFEE),
+        ctx,
+    );
+    let World { recording, policy, .. } = &mut world;
+    audio_transcoder::request_transcode(
+        recording,
+        &other_cap,
+        policy,
+        MASTER_BLOB_ID,
+        PREVIEW_START,
+        PREVIEW_END,
+    );
+    abort
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun verify_transcode_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let mut world = requested(ctx);
+    let (_other, other_cap) = recording::new_for_testing(
+        object::id_from_address(@0xC0FFEE),
+        ctx,
+    );
+    let facts = signed();
+    let World { recording, policy, .. } = &mut world;
+    let _transcode = audio_transcoder::verify_transcode(
+        policy,
+        recording,
+        &other_cap,
+        facts.recording_id,
+        MASTER_BLOB_ID,
+        facts.source_pcm_digest,
+        QUILT_BLOB_ID,
+        facts.sealed_dek,
+        PREVIEW_START,
+        facts.preview_end,
+        PREVIEW_BLOB_ID,
+        facts.pk,
+        facts.timestamp_ms,
+        facts.signature,
+    );
+    abort
 }

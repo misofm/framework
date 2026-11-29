@@ -31,8 +31,8 @@ Both are `entry` and not `public`, as Seal requires.
 
 | Function | Passes when | Aborts |
 |---|---|---|
-| `seal_approve_owner<RecordingShare, Transcoder>(id, recording, cap)` | `id` names `recording`, and the recording's `Transcoder` transcode under that master has that quilt; the caller owns the recording's cap | `EWrongRecording` (0), `EInvalidIdentity` (1), `ETranscodeNotFound` (2), `EStaleQuilt` (3); `EOutOfRange` at `sui::bcs`; `EFieldTypeMismatch` at `sui::dynamic_field` for another transcoder |
-| `seal_approve_record<RecordingShare, Transcoder>(id, recording, access: &RecordAccess)` | The same identity checks; `access.owner()` is the sender; `release_license::has_release_authorization(recording, access.release_id())` | as `seal_approve_owner`, plus `ENotOwner` (4), `EReleaseNotAuthorized` (5) |
+| `seal_approve_owner<Transcoder>(id, recording, cap)` | `cap.recording_id() == object::id(recording)`, `id` names `recording`, and the recording's `Transcoder` transcode under that master has that quilt; the caller owns the recording's cap | `EWrongRecording` (0), `EInvalidIdentity` (1), `ETranscodeNotFound` (2), `EStaleQuilt` (3), `EUnauthorized` (6); `EOutOfRange` at `sui::bcs`; `EFieldTypeMismatch` at `sui::dynamic_field` for another transcoder |
+| `seal_approve_record<Transcoder>(id, recording, access: &RecordAccess)` | The same identity checks; `access.owner()` is the sender; `release_license::has_release_authorization(recording, access.release_id())` | `EWrongRecording` (0), `EInvalidIdentity` (1), `ETranscodeNotFound` (2), `EStaleQuilt` (3), `ENotOwner` (4), `EReleaseNotAuthorized` (5); `EOutOfRange` at `sui::bcs`; `EFieldTypeMismatch` at `sui::dynamic_field` for another transcoder |
 
 ## Events
 
@@ -48,6 +48,7 @@ None: the policy changes no state.
 | 3 | `EStaleQuilt` | The master's transcode is another quilt (replaced since) |
 | 4 | `ENotOwner` | The sender is not the `RecordAccess` owner |
 | 5 | `EReleaseNotAuthorized` | The recording has no authorization for the Record's release |
+| 6 | `EUnauthorized` | `seal_approve_owner` called with another recording's admin cap |
 
 An identity shorter than 96 bytes aborts with `EOutOfRange` (0) at
 `sui::bcs`.
@@ -85,9 +86,9 @@ An identity shorter than 96 bytes aborts with `EOutOfRange` (0) at
   license is fully authorized. After that, the authorization, and so access
   for that release's Record holders, is permanent.
 - **Seal PTBs** call only one of the two functions, with `id` as a pure
-  input, the shared `Recording<RecordingShare>` and either the owned cap or
-  the shared `RecordAccess` as objects, and `RecordingShare` and `Transcoder`
-  as the type arguments.
+  input, the shared `Recording` and either the owned cap or
+  the shared `RecordAccess` as objects, and `Transcoder`
+  as the type argument.
 - **The owner must hold the cap directly,** because key servers dry-run the
   PTB with the requester as sender.
 - **The preview is not covered.** The transcode's preview is its own plain

@@ -28,14 +28,14 @@ The Seal identity, after the package ID that Seal prefixes, is 64 bytes:
 
 ### Writes (cap-gated)
 
-Each takes the recording's `&RecordingAdminCap<RecordingShare>`, which the
-share type binds to the recording, so a wrong cap does not type-check.
+Each takes the recording's ID-bound `&RecordingAdminCap`; `uid_mut` checks that
+the cap matches the recording and aborts `recording::EUnauthorized` otherwise.
 
 | Function | Description | Aborts |
 |---|---|---|
-| `grant<RecordingShare, Enclave>(recording, cap, policy: &EnclavePolicy<Enclave>, master_blob_id, terms)` | Grants `Enclave` the master under `terms`, at `policy.version()`; emits `RecordingMasterGrantedEvent<Enclave>`. An equal grant: no-op | `EMasterNotFound` (2), `ETermsTooLong` (3) |
-| `revoke<RecordingShare, Enclave>(recording, cap, master_blob_id)` | Removes the grant; emits `RecordingMasterGrantRevokedEvent<Enclave>`. None: no-op | none |
-| `consume<RecordingShare, Enclave>(recording, cap, master_blob_id): RecordingMasterGrant` | Removes the grant and returns it; emits `RecordingMasterGrantConsumedEvent<Enclave>`. For the enclave package's verify step | `EGrantNotFound` (4) |
+| `grant<Enclave>(recording, cap, policy: &EnclavePolicy<Enclave>, master_blob_id, terms)` | Grants `Enclave` the master under `terms`, at `policy.version()`; emits `RecordingMasterGrantedEvent<Enclave>`. An equal grant: no-op | `EMasterNotFound` (2), `ETermsTooLong` (3); `recording::EUnauthorized` |
+| `revoke<Enclave>(recording, cap, master_blob_id)` | Removes the grant; emits `RecordingMasterGrantRevokedEvent<Enclave>`. None: no-op | `recording::EUnauthorized` |
+| `consume<Enclave>(recording, cap, master_blob_id): RecordingMasterGrant` | Removes the grant and returns it; emits `RecordingMasterGrantConsumedEvent<Enclave>`. For the enclave package's verify step | `EGrantNotFound` (4); `recording::EUnauthorized` |
 
 ### Seal policy
 
@@ -43,16 +43,16 @@ Both are `entry` and not `public`, as Seal requires.
 
 | Function | Passes when | Aborts |
 |---|---|---|
-| `seal_approve<RecordingShare>(id, recording, cap)` | `id` names `recording` and a blob it holds as a master; the caller owns the recording's cap | `EWrongRecording` (0), `EInvalidIdentity` (1), `EMasterNotFound` (2); `EOutOfRange` at `sui::bcs` |
-| `seal_approve_enclave<RecordingShare, Enclave>(id, recording, policy: &EnclavePolicy<Enclave>, pk, terms)` | The same identity checks; a grant of `Enclave` for that master with exactly `terms`; `policy.version()` equal to the grant's `policy_version`, and `pk` registered at that version; the sender is `pk`'s Ed25519 Sui address, `blake2b256(0x00 ‖ pk)` | as `seal_approve`, plus `EGrantNotFound` (4), `ETermsMismatch` (5), `EImageChanged` (6), `EEnclaveNotCurrent` (7), `EWrongSender` (8) |
+| `seal_approve(id, recording, cap)` | `cap.recording_id() == object::id(recording)`, `id` names `recording` and a blob it holds as a master; the caller owns the recording's cap | `EWrongRecording` (0), `EInvalidIdentity` (1), `EMasterNotFound` (2), `EUnauthorized` (9); `EOutOfRange` at `sui::bcs` |
+| `seal_approve_enclave<Enclave>(id, recording, policy: &EnclavePolicy<Enclave>, pk, terms)` | The same identity checks; a grant of `Enclave` for that master with exactly `terms`; `policy.version()` equal to the grant's `policy_version`, and `pk` registered at that version; the sender is `pk`'s Ed25519 Sui address, `blake2b256(0x00 ‖ pk)` | `EWrongRecording` (0), `EInvalidIdentity` (1), `EMasterNotFound` (2), `EGrantNotFound` (4), `ETermsMismatch` (5), `EImageChanged` (6), `EEnclaveNotCurrent` (7), `EWrongSender` (8); `EOutOfRange` at `sui::bcs` |
 
 ### Views
 
 | Function | Returns |
 |---|---|
-| `has_grant<RecordingShare, Enclave>(recording, master_blob_id)` | `bool` |
-| `grant_terms<RecordingShare, Enclave>(recording, master_blob_id)` | `&vector<u8>`; aborts `EGrantNotFound` (4) if absent |
-| `grant_policy_version<RecordingShare, Enclave>(recording, master_blob_id)` | `u64`; aborts `EGrantNotFound` (4) if absent |
+| `has_grant<Enclave>(recording, master_blob_id)` | `bool` |
+| `grant_terms<Enclave>(recording, master_blob_id)` | `&vector<u8>`; aborts `EGrantNotFound` (4) if absent |
+| `grant_policy_version<Enclave>(recording, master_blob_id)` | `u64`; aborts `EGrantNotFound` (4) if absent |
 | `terms(grant)`, `policy_version(grant)` | a consumed grant's fields |
 | `max_terms_length()` | `u64`, 64 |
 
@@ -80,6 +80,7 @@ emit nothing.
 | 6 | `EImageChanged` | The policy trusts another image (`set_pcrs`) than when the grant was made |
 | 7 | `EEnclaveNotCurrent` | `pk` is not registered on the policy at the grant's version |
 | 8 | `EWrongSender` | The sender is not `pk`'s Sui address |
+| 9 | `EUnauthorized` | `seal_approve` called with another recording's admin cap |
 
 An identity shorter than 64 bytes aborts with `EOutOfRange` (0) at
 `sui::bcs`.
@@ -116,7 +117,7 @@ An identity shorter than 64 bytes aborts with `EOutOfRange` (0) at
   `blake2b256(0x00 ‖ pk)`. The enclave never signs a Sui transaction with this
   key.
 - **Seal PTBs** call only one of the two functions, with `id`, `pk` and
-  `terms` as pure inputs, the shared `Recording<RecordingShare>` and either
+  `terms` as pure inputs, the shared `Recording` and either
   the owned cap or the shared `EnclavePolicy<Enclave>` as objects, and
   `RecordingShare` (plus `Enclave`) as type arguments. No `Clock`.
 - **The owner must hold the cap directly.** Seal key servers dry-run the PTB

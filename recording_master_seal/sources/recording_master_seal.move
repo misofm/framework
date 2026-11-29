@@ -12,14 +12,12 @@ use sui::bcs;
 const EWrongRecording: u64 = 0;
 const EInvalidIdentity: u64 = 1;
 const EMasterNotFound: u64 = 2;
+const EUnauthorized: u64 = 3;
 
 // === Private Functions ===
 
-entry fun seal_approve<RecordingShare>(
-    id: vector<u8>,
-    recording: &Recording<RecordingShare>,
-    _: &RecordingAdminCap<RecordingShare>,
-) {
+entry fun seal_approve(id: vector<u8>, recording: &Recording, cap: &RecordingAdminCap) {
+    assert!(cap.recording_id() == object::id(recording), EUnauthorized);
     let mut id = bcs::new(id);
     assert!(id.peel_address() == object::id(recording).to_address(), EWrongRecording);
     let blob_id = id.peel_u256();
@@ -30,10 +28,10 @@ entry fun seal_approve<RecordingShare>(
 // === Test Functions ===
 
 #[test_only]
-public fun seal_approve_for_testing<RecordingShare>(
+public fun seal_approve_for_testing(
     id: vector<u8>,
-    recording: &Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+    recording: &Recording,
+    cap: &RecordingAdminCap,
 ) {
     seal_approve(id, recording, cap)
 }

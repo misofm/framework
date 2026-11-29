@@ -35,8 +35,6 @@ public struct USD() has drop;
 
 public struct EUR() has drop;
 
-public struct RecordingShare() has drop;
-
 // === Helpers ===
 
 fun id_of(addr: address): ID { object::id_from_address(addr) }
@@ -57,17 +55,12 @@ fun recordings(ts: &mut Scenario, n: u64): vector<ID> {
     vector::tabulate!(n, |_| id_of(ts.ctx().fresh_object_address()))
 }
 
-fun new_recording(
-    ts: &mut Scenario,
-): (Recording<RecordingShare>, RecordingAdminCap<RecordingShare>) {
+fun new_recording(ts: &mut Scenario): (Recording, RecordingAdminCap) {
     let composition_id = id_of(ts.ctx().fresh_object_address());
-    recording::new_for_testing<RecordingShare>(composition_id, ts.ctx())
+    recording::new_for_testing(composition_id, ts.ctx())
 }
 
-fun new_recordings(
-    ts: &mut Scenario,
-    n: u64,
-): (vector<Recording<RecordingShare>>, vector<RecordingAdminCap<RecordingShare>>) {
+fun new_recordings(ts: &mut Scenario, n: u64): (vector<Recording>, vector<RecordingAdminCap>) {
     let mut recordings = vector[];
     let mut caps = vector[];
     n.do!(|_| {
@@ -100,13 +93,7 @@ fun licensed(ts: &mut Scenario, values: vector<u16>): (Release, ReleaseAdminCap,
 fun licensed_recordings(
     ts: &mut Scenario,
     values: vector<u16>,
-): (
-    vector<Recording<RecordingShare>>,
-    vector<RecordingAdminCap<RecordingShare>>,
-    Release,
-    ReleaseAdminCap,
-    ReleaseLicense,
-) {
+): (vector<Recording>, vector<RecordingAdminCap>, Release, ReleaseAdminCap, ReleaseLicense) {
     let (recordings, caps) = new_recordings(ts, values.length());
     let recording_ids = recordings.map_ref!(|recording| object::id(recording));
     let (mut release, cap) = new_release(ts, recording_ids);
@@ -117,8 +104,8 @@ fun licensed_recordings(
 fun authorize_track(
     license: &mut ReleaseLicense,
     release: &Release,
-    recordings: &mut vector<Recording<RecordingShare>>,
-    caps: &vector<RecordingAdminCap<RecordingShare>>,
+    recordings: &mut vector<Recording>,
+    caps: &vector<RecordingAdminCap>,
     i: u64,
 ) {
     let splits = *license.splits();
@@ -127,8 +114,8 @@ fun authorize_track(
 
 fun revoke_track(
     license: &mut ReleaseLicense,
-    recordings: &mut vector<Recording<RecordingShare>>,
-    caps: &vector<RecordingAdminCap<RecordingShare>>,
+    recordings: &mut vector<Recording>,
+    caps: &vector<RecordingAdminCap>,
     i: u64,
 ) {
     release_license::revoke(license, &mut recordings[i], &caps[i]);
@@ -937,5 +924,42 @@ fun empty_receive_does_nothing() {
     destroy(license);
     destroy(release);
     destroy(cap);
+    ts.end();
+}
+
+// === Authorization: wrong recording cap ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun authorize_wrong_recording_cap_aborts() {
+    let mut ts = begin();
+    let (mut recordings, caps, release, release_cap, mut license) = licensed_recordings(
+        &mut ts,
+        vector[5_000, 5_000],
+    );
+    let splits = splits(vector[5_000, 5_000]);
+    license.authorize(&mut recordings[0], &caps[1], &release, splits);
+    destroy(recordings);
+    destroy(caps);
+    destroy(release);
+    destroy(release_cap);
+    destroy(license);
+    ts.end();
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun revoke_wrong_recording_cap_aborts() {
+    let mut ts = begin();
+    let (mut recordings, caps, release, release_cap, mut license) = licensed_recordings(
+        &mut ts,
+        vector[5_000, 5_000],
+    );
+    let splits = splits(vector[5_000, 5_000]);
+    license.authorize(&mut recordings[0], &caps[0], &release, splits);
+    license.revoke(&mut recordings[0], &caps[1]);
+    destroy(recordings);
+    destroy(caps);
+    destroy(release);
+    destroy(release_cap);
+    destroy(license);
     ts.end();
 }

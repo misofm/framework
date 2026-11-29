@@ -39,11 +39,11 @@ public enum ReleaseLicenseState has copy, drop, store {
 | `receive_and_forward<Currency>(self, release, coins)` | none | Forwards coins sent to the license and returns their value. |
 | `is_authorized`, `authorized_recording_count`, `release_id`, `splits` | none | Read the license. `authorized_recording_count` is the track count once `Authorized`. |
 | `has_license(release)`, `derive_address(release)` | none | Whether the Release has a license, and where it is. |
-| `has_release_authorization<RecordingShare>(recording, release_id)` | none | Whether the Recording has authorized that Release. |
+| `has_release_authorization(recording, release_id)` | none | Whether the Recording has authorized that Release. |
 | `new(release, cap, splits)` | `ReleaseAdminCap` | Claims the Release's license and returns it unshared, `Authorizing` with a count of 0. |
 | `set_splits(self, cap, splits)` | `ReleaseAdminCap` | Replaces the splits while no recording has authorized. |
-| `authorize<RecordingShare>(self, recording, cap, release, splits)` | `RecordingAdminCap` | Authorizes the Release for a track at the splits the recording admin agreed to, and raises the count. |
-| `revoke<RecordingShare>(self, recording, cap)` | `RecordingAdminCap` | While `Authorizing`, removes the authorization and lowers the count. |
+| `authorize(self, recording, cap, release, splits)` | `RecordingAdminCap` | Authorizes the Release for a track at the splits the recording admin agreed to, and raises the count. |
+| `revoke(self, recording, cap)` | `RecordingAdminCap` | While `Authorizing`, removes the authorization and lowers the count. |
 
 - `new` returns the license unshared, so the same transaction can authorize tracks the sender's caps control before `share`.
 - **Payment does not depend on authorization.** `forward` pays every track by the splits in any state, so money already owed under the license always reaches the recordings. Whether a release may be *sold* is the distributor's check: `record_sale` refuses to sell unless `is_authorized`.

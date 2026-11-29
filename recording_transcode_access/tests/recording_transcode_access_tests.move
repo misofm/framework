@@ -18,10 +18,6 @@ use sui::{bcs, test_scenario};
 
 // === Test Types ===
 
-public struct TestShare() has drop;
-
-public struct OtherShare() has drop;
-
 public struct TestMasterVerifier() has drop;
 
 public struct TestTranscoder() has drop;
@@ -67,10 +63,8 @@ fun transcode(quilt_blob_id: u256): RecordingTranscode<TestTranscoder> {
     )
 }
 
-fun recording_with_transcode<Share>(
-    ctx: &mut TxContext,
-): (Recording<Share>, RecordingAdminCap<Share>) {
-    let (mut recording, cap) = recording::new_for_testing<Share>(
+fun recording_with_transcode(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
+    let (mut recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -92,23 +86,20 @@ fun identity(recording_id: address, master_blob_id: u256, quilt_blob_id: u256): 
     id
 }
 
-fun identity_of<Share>(recording: &Recording<Share>, quilt_blob_id: u256): vector<u8> {
+fun identity_of(recording: &Recording, quilt_blob_id: u256): vector<u8> {
     identity(object::id(recording).to_address(), MASTER_BLOB_ID, quilt_blob_id)
 }
 
-fun release_of<Share>(
-    recording: &Recording<Share>,
-    ctx: &mut TxContext,
-): (Release, ReleaseLicense) {
+fun release_of(recording: &Recording, ctx: &mut TxContext): (Release, ReleaseLicense) {
     let (mut release, release_cap) = release::new_for_testing(vector[object::id(recording)], ctx);
     let license = release_license::new(&mut release, &release_cap, vector[bps::max()]);
     destroy(release_cap);
     (release, license)
 }
 
-fun authorized<Share>(
-    recording: &mut Recording<Share>,
-    cap: &RecordingAdminCap<Share>,
+fun authorized(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     ctx: &mut TxContext,
 ): (Release, ReleaseLicense) {
     let (release, mut license) = release_of(recording, ctx);
@@ -120,14 +111,9 @@ fun record_of(release: &Release, owner: address, ctx: &mut TxContext): RecordAcc
     record_access::new_for_testing(object::id(release), 1, 1, owner, ctx)
 }
 
-fun approve_as<Share>(
-    id: vector<u8>,
-    recording: &Recording<Share>,
-    access: &RecordAccess,
-    sender: address,
-) {
+fun approve_as(id: vector<u8>, recording: &Recording, access: &RecordAccess, sender: address) {
     let mut scenario = test_scenario::begin(sender);
-    access::seal_approve_record_for_testing<_, TestTranscoder>(
+    access::seal_approve_record_for_testing<TestTranscoder>(
         id,
         recording,
         access,
@@ -149,8 +135,8 @@ fun the_identity_is_the_recording_the_master_then_the_quilt() {
 
 #[test]
 fun the_owner_of_a_recording_with_the_transcode_is_approved() {
-    let (recording, cap) = recording_with_transcode<TestShare>(&mut tx_context::dummy());
-    access::seal_approve_owner_for_testing<_, TestTranscoder>(
+    let (recording, cap) = recording_with_transcode(&mut tx_context::dummy());
+    access::seal_approve_owner_for_testing<TestTranscoder>(
         identity_of(&recording, QUILT_BLOB_ID),
         &recording,
         &cap,
@@ -161,30 +147,30 @@ fun the_owner_of_a_recording_with_the_transcode_is_approved() {
 
 #[test, expected_failure(abort_code = access::ETranscodeNotFound)]
 fun the_owner_is_refused_a_master_without_a_transcode() {
-    let (recording, cap) = recording_with_transcode<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_transcode(&mut tx_context::dummy());
     let id = identity(object::id(&recording).to_address(), OTHER_MASTER_BLOB_ID, QUILT_BLOB_ID);
-    access::seal_approve_owner_for_testing<_, TestTranscoder>(id, &recording, &cap);
+    access::seal_approve_owner_for_testing<TestTranscoder>(id, &recording, &cap);
     abort
 }
 
 #[test, expected_failure(abort_code = access::EStaleQuilt)]
 fun the_owner_is_refused_a_quilt_the_recording_does_not_hold() {
-    let (recording, cap) = recording_with_transcode<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_transcode(&mut tx_context::dummy());
     let id = identity_of(&recording, OTHER_QUILT_BLOB_ID);
-    access::seal_approve_owner_for_testing<_, TestTranscoder>(id, &recording, &cap);
+    access::seal_approve_owner_for_testing<TestTranscoder>(id, &recording, &cap);
     abort
 }
 
 #[test, expected_failure(abort_code = access::ETranscodeNotFound)]
 fun a_removed_transcode_is_refused() {
-    let (mut recording, cap) = recording_with_transcode<TestShare>(&mut tx_context::dummy());
-    let removed = recording_transcode::remove_transcode<_, TestTranscoder>(
+    let (mut recording, cap) = recording_with_transcode(&mut tx_context::dummy());
+    let removed = recording_transcode::remove_transcode<TestTranscoder>(
         &mut recording,
         &cap,
         MASTER_BLOB_ID,
     );
     destroy(removed);
-    access::seal_approve_owner_for_testing<_, TestTranscoder>(
+    access::seal_approve_owner_for_testing<TestTranscoder>(
         identity_of(&recording, QUILT_BLOB_ID),
         &recording,
         &cap,
@@ -195,28 +181,28 @@ fun a_removed_transcode_is_refused() {
 #[test, expected_failure(abort_code = access::EWrongRecording)]
 fun another_recording_holding_the_same_quilt_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (victim, _victim_cap) = recording_with_transcode<TestShare>(ctx);
-    let (copycat, copycat_cap) = recording_with_transcode<OtherShare>(ctx);
+    let (victim, _victim_cap) = recording_with_transcode(ctx);
+    let (copycat, copycat_cap) = recording_with_transcode(ctx);
     let id = identity_of(&victim, QUILT_BLOB_ID);
-    access::seal_approve_owner_for_testing<_, TestTranscoder>(id, &copycat, &copycat_cap);
+    access::seal_approve_owner_for_testing<TestTranscoder>(id, &copycat, &copycat_cap);
     abort
 }
 
 #[test, expected_failure(abort_code = access::EInvalidIdentity)]
 fun an_identity_with_trailing_bytes_is_refused() {
-    let (recording, cap) = recording_with_transcode<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_transcode(&mut tx_context::dummy());
     let mut id = identity_of(&recording, QUILT_BLOB_ID);
     id.push_back(0);
-    access::seal_approve_owner_for_testing<_, TestTranscoder>(id, &recording, &cap);
+    access::seal_approve_owner_for_testing<TestTranscoder>(id, &recording, &cap);
     abort
 }
 
 #[test, expected_failure(abort_code = bcs::EOutOfRange)]
 fun a_truncated_identity_is_refused() {
-    let (recording, cap) = recording_with_transcode<TestShare>(&mut tx_context::dummy());
+    let (recording, cap) = recording_with_transcode(&mut tx_context::dummy());
     let mut id = identity_of(&recording, QUILT_BLOB_ID);
     id.pop_back();
-    access::seal_approve_owner_for_testing<_, TestTranscoder>(id, &recording, &cap);
+    access::seal_approve_owner_for_testing<TestTranscoder>(id, &recording, &cap);
     abort
 }
 
@@ -225,7 +211,7 @@ fun a_truncated_identity_is_refused() {
 #[test]
 fun the_owner_of_a_record_of_an_authorized_release_is_approved() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_transcode<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_transcode(ctx);
     let (release, license) = authorized(&mut recording, &cap, ctx);
     let record = record_of(&release, LISTENER, ctx);
     approve_as(identity_of(&recording, QUILT_BLOB_ID), &recording, &record, LISTENER);
@@ -239,7 +225,7 @@ fun the_owner_of_a_record_of_an_authorized_release_is_approved() {
 #[test]
 fun records_of_every_authorized_release_are_approved() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_transcode<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_transcode(ctx);
     let (single, single_license) = authorized(&mut recording, &cap, ctx);
     let (album, album_license) = authorized(&mut recording, &cap, ctx);
     let single_record = record_of(&single, LISTENER, ctx);
@@ -259,7 +245,7 @@ fun records_of_every_authorized_release_are_approved() {
 #[test, expected_failure(abort_code = access::ENotOwner)]
 fun someone_other_than_the_record_owner_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_transcode<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_transcode(ctx);
     let (release, _license) = authorized(&mut recording, &cap, ctx);
     let record = record_of(&release, LISTENER, ctx);
     approve_as(identity_of(&recording, QUILT_BLOB_ID), &recording, &record, STRANGER);
@@ -269,7 +255,7 @@ fun someone_other_than_the_record_owner_is_refused() {
 #[test, expected_failure(abort_code = access::EReleaseNotAuthorized)]
 fun a_record_of_a_release_the_recording_did_not_authorize_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (recording, _cap) = recording_with_transcode<TestShare>(ctx);
+    let (recording, _cap) = recording_with_transcode(ctx);
     let (release, _license) = release_of(&recording, ctx);
     let record = record_of(&release, LISTENER, ctx);
     approve_as(identity_of(&recording, QUILT_BLOB_ID), &recording, &record, LISTENER);
@@ -279,8 +265,8 @@ fun a_record_of_a_release_the_recording_did_not_authorize_is_refused() {
 #[test, expected_failure(abort_code = access::EReleaseNotAuthorized)]
 fun a_record_of_a_revoked_release_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_transcode<TestShare>(ctx);
-    let (other, other_cap) = recording::new_for_testing<OtherShare>(
+    let (mut recording, cap) = recording_with_transcode(ctx);
+    let (other, other_cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -301,8 +287,8 @@ fun a_record_of_a_revoked_release_is_refused() {
 #[test, expected_failure(abort_code = access::EReleaseNotAuthorized)]
 fun a_record_of_another_recordings_release_is_refused() {
     let ctx = &mut tx_context::dummy();
-    let (recording, _cap) = recording_with_transcode<TestShare>(ctx);
-    let (mut other, other_cap) = recording_with_transcode<OtherShare>(ctx);
+    let (recording, _cap) = recording_with_transcode(ctx);
+    let (mut other, other_cap) = recording_with_transcode(ctx);
     let (release, _license) = authorized(&mut other, &other_cap, ctx);
     let record = record_of(&release, LISTENER, ctx);
     approve_as(identity_of(&recording, QUILT_BLOB_ID), &recording, &record, LISTENER);
@@ -312,7 +298,7 @@ fun a_record_of_another_recordings_release_is_refused() {
 #[test, expected_failure(abort_code = access::EStaleQuilt)]
 fun a_record_owner_is_refused_a_quilt_the_recording_does_not_hold() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_transcode<TestShare>(ctx);
+    let (mut recording, cap) = recording_with_transcode(ctx);
     let (release, _license) = authorized(&mut recording, &cap, ctx);
     let record = record_of(&release, LISTENER, ctx);
     approve_as(identity_of(&recording, OTHER_QUILT_BLOB_ID), &recording, &record, LISTENER);
@@ -322,10 +308,23 @@ fun a_record_owner_is_refused_a_quilt_the_recording_does_not_hold() {
 #[test, expected_failure(abort_code = access::EWrongRecording)]
 fun a_record_owner_is_refused_another_recordings_identity() {
     let ctx = &mut tx_context::dummy();
-    let (mut recording, cap) = recording_with_transcode<TestShare>(ctx);
-    let (other, _other_cap) = recording_with_transcode<OtherShare>(ctx);
+    let (mut recording, cap) = recording_with_transcode(ctx);
+    let (other, _other_cap) = recording_with_transcode(ctx);
     let (release, _license) = authorized(&mut recording, &cap, ctx);
     let record = record_of(&release, LISTENER, ctx);
     approve_as(identity_of(&other, QUILT_BLOB_ID), &recording, &record, LISTENER);
+    abort
+}
+
+#[test, expected_failure(abort_code = access::EUnauthorized)]
+fun seal_approve_owner_rejects_another_recordings_cap() {
+    let ctx = &mut tx_context::dummy();
+    let (victim, _victim_cap) = recording_with_transcode(ctx);
+    let (_other, other_cap) = recording_with_transcode(ctx);
+    access::seal_approve_owner_for_testing<TestTranscoder>(
+        identity_of(&victim, QUILT_BLOB_ID),
+        &victim,
+        &other_cap,
+    );
     abort
 }
