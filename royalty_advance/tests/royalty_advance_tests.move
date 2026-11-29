@@ -8,20 +8,21 @@ use bps::bps;
 use royalty_advance::royalty_advance::{
     Self,
     RoyaltyAdvanceOffer,
-    RoyaltyAdvanceOfferProviderCap,
-    RoyaltyAdvanceOfferCreatedEvent,
     RoyaltyAdvanceOfferAcceptedEvent,
     RoyaltyAdvanceOfferCancelledEvent,
+    RoyaltyAdvanceOfferCreatedEvent,
+    RoyaltyAdvanceOfferProviderCap,
 };
 use royalty_grant::royalty_grant::{
     Self,
     RoyaltyGrant,
+    RoyaltyGrantCreatedEvent,
     RoyaltyGrantOwnerCap,
     RoyaltyGrantRecipientCap,
     RoyaltyGrantTerms,
-    RoyaltyGrantCreatedEvent,
 };
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool}, royalty_pool_stake::{Self, RoyaltyPoolStake}};
+use share::share::{Self, Issuance, Share};
 use std::unit_test::{assert_eq, destroy};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
@@ -41,19 +42,29 @@ const NOW: u64 = 1_000;
 const DURATION: u64 = 10_000;
 const EXPIRES_AT: u64 = 2_000;
 const SHARES: u64 = 100;
+const SUPPLY: u64 = 100_000_000_000_000;
 const PAYMENT: u64 = 500;
 const REPAYMENT_VALUE: u64 = 1_000;
 const HALF: u16 = 5_000;
 
-public struct SHARE() has drop;
 public struct CURRENCY() has drop;
 public struct OTHER_CURRENCY() has drop;
+
+public struct ShareSupply has key {
+    id: UID,
+    shares: Share,
+}
 
 // === Helpers ===
 
 fun begin(): Scenario {
     let mut scenario = test_scenario::begin(@0x0);
     accumulator::create_for_testing(scenario.ctx());
+    let mut issuer = object::new(scenario.ctx());
+    let (issuance, shares) = share::new(&mut issuer, SUPPLY, 6);
+    issuance.freeze();
+    destroy(issuer);
+    transfer::share_object(ShareSupply { id: object::new(scenario.ctx()), shares });
     scenario.next_tx(OWNER);
     scenario
 }
@@ -69,15 +80,15 @@ fun next_at(scenario: &mut Scenario, sender: address, ms: u64) {
         .set_clock_timestamp(ms));
 }
 
-fun take_grant(scenario: &Scenario, grant_id: ID): RoyaltyGrant<SHARE, CURRENCY> {
+fun take_grant(scenario: &Scenario, grant_id: ID): RoyaltyGrant<CURRENCY> {
     scenario.take_shared_by_id(grant_id)
 }
 
-fun take_pool<PoolCurrency>(scenario: &Scenario, pool_id: ID): RoyaltyPool<SHARE, PoolCurrency> {
+fun take_pool<PoolCurrency>(scenario: &Scenario, pool_id: ID): RoyaltyPool<PoolCurrency> {
     scenario.take_shared_by_id(pool_id)
 }
 
-fun take_offer(scenario: &Scenario, offer_id: ID): RoyaltyAdvanceOffer<SHARE, CURRENCY> {
+fun take_offer(scenario: &Scenario, offer_id: ID): RoyaltyAdvanceOffer<CURRENCY> {
     scenario.take_shared_by_id(offer_id)
 }
 
@@ -85,8 +96,11 @@ fun payment(value: u64): Balance<CURRENCY> {
     balance::create_for_testing<CURRENCY>(value)
 }
 
-fun new_stake(scenario: &mut Scenario, shares: u64): RoyaltyPoolStake<SHARE> {
-    royalty_pool_stake::new(balance::create_for_testing<SHARE>(shares), scenario.ctx())
+fun new_stake(scenario: &mut Scenario, shares: u64): RoyaltyPoolStake {
+    let mut supply = scenario.take_shared<ShareSupply>();
+    let out = supply.shares.split(shares);
+    test_scenario::return_shared(supply);
+    royalty_pool_stake::new(out, scenario.ctx())
 }
 
 fun offer_terms(): RoyaltyGrantTerms {
@@ -117,9 +131,11 @@ fun provider_cap(scenario: &Scenario, offer_id: ID): RoyaltyAdvanceOfferProvider
 fun new_pool<PoolCurrency>(scenario: &mut Scenario): ID {
     scenario.next_tx(STRANGER);
     let mut parent = object::new(scenario.ctx());
-    let pool = royalty_pool::new_for_testing<SHARE, PoolCurrency>(&mut parent);
+    let issuance = scenario.take_immutable<Issuance>();
+    let pool = royalty_pool::new_for_testing<PoolCurrency>(&mut parent, &issuance);
     let pool_id = object::id(&pool);
     pool.share();
+    test_scenario::return_immutable(issuance);
     destroy(parent);
     pool_id
 }
@@ -145,10 +161,13 @@ fun sweep(scenario: &mut Scenario, grant_id: ID, pool_id: ID): u64 {
 
 fun new_offer(
     scenario: &mut Scenario,
+    pool_id: ID,
     payment_value: u64,
     shares: u64,
-): (RoyaltyAdvanceOffer<SHARE, CURRENCY>, RoyaltyAdvanceOfferProviderCap) {
-    royalty_advance::new<SHARE, CURRENCY>(
+): (RoyaltyAdvanceOffer<CURRENCY>, RoyaltyAdvanceOfferProviderCap) {
+    let pool = take_pool<CURRENCY>(scenario, pool_id);
+    let (offer, cap) = royalty_advance::new<CURRENCY>(
+        &pool,
         payment(payment_value),
         PROVIDER,
         OWNER,
@@ -156,12 +175,14 @@ fun new_offer(
         offer_terms(),
         EXPIRES_AT,
         scenario.ctx(),
-    )
+    );
+    test_scenario::return_shared(pool);
+    (offer, cap)
 }
 
-fun offer(scenario: &mut Scenario): ID {
+fun offer(scenario: &mut Scenario, pool_id: ID): ID {
     scenario.next_tx(PROVIDER);
-    let (offer, cap) = new_offer(scenario, PAYMENT, SHARES);
+    let (offer, cap) = new_offer(scenario, pool_id, PAYMENT, SHARES);
     let offer_id = object::id(&offer);
     transfer::public_transfer(cap, PROVIDER);
     offer.share();
@@ -206,11 +227,13 @@ fun assert_offer_settled(scenario: &mut Scenario, provider: u64, owner: u64) {
 #[test]
 fun new_stores_fields_and_returns_the_provider_cap() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
-    let created = event::events_by_type<RoyaltyAdvanceOfferCreatedEvent<SHARE, CURRENCY>>();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
+    let created = event::events_by_type<RoyaltyAdvanceOfferCreatedEvent<CURRENCY>>();
     assert_eq!(created.length(), 1);
     let (
         event_offer_id,
+        event_pool_id,
         provider,
         owner,
         value,
@@ -221,6 +244,7 @@ fun new_stores_fields_and_returns_the_provider_cap() {
         expires_at_ms,
     ) = royalty_advance::royalty_advance_offer_created_fields_for_testing(&created[0]);
     assert_eq!(event_offer_id, offer_id);
+    assert_eq!(event_pool_id, pool_id);
     assert_eq!(provider, PROVIDER);
     assert_eq!(owner, OWNER);
     assert_eq!(value, PAYMENT);
@@ -231,6 +255,7 @@ fun new_stores_fields_and_returns_the_provider_cap() {
     assert_eq!(expires_at_ms, EXPIRES_AT);
     scenario.next_tx(PROVIDER);
     let offer = take_offer(&scenario, offer_id);
+    assert_eq!(offer.pool_id(), pool_id);
     assert_eq!(offer.provider(), PROVIDER);
     assert_eq!(offer.owner(), OWNER);
     assert_eq!(offer.payment_value(), PAYMENT);
@@ -249,22 +274,27 @@ fun new_stores_fields_and_returns_the_provider_cap() {
 #[test, expected_failure(abort_code = royalty_advance::EZeroPayment)]
 fun new_rejects_zero_payment() {
     let mut scenario = begin();
-    let (_offer, _cap) = new_offer(&mut scenario, 0, SHARES);
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    scenario.next_tx(PROVIDER);
+    let (_offer, _cap) = new_offer(&mut scenario, pool_id, 0, SHARES);
     abort
 }
 
 #[test, expected_failure(abort_code = royalty_advance::EZeroShares)]
 fun new_rejects_zero_shares() {
     let mut scenario = begin();
-    let (_offer, _cap) = new_offer(&mut scenario, PAYMENT, 0);
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    scenario.next_tx(PROVIDER);
+    let (_offer, _cap) = new_offer(&mut scenario, pool_id, PAYMENT, 0);
     abort
 }
 
 #[test, expected_failure(abort_code = royalty_advance::EExpired)]
 fun new_rejects_expiry_at_now() {
     let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
     next_at(&mut scenario, PROVIDER, EXPIRES_AT);
-    let (_offer, _cap) = new_offer(&mut scenario, PAYMENT, SHARES);
+    let (_offer, _cap) = new_offer(&mut scenario, pool_id, PAYMENT, SHARES);
     abort
 }
 
@@ -273,8 +303,8 @@ fun new_rejects_expiry_at_now() {
 #[test]
 fun accept_pays_the_owner_and_grants_an_active_stake() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
     let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     let grant_id = accept_with(&mut scenario, OWNER, offer_id, pool_id, SHARES, EXPIRES_AT - 1);
     let accepted = event::events_by_type<RoyaltyAdvanceOfferAcceptedEvent>();
     assert_eq!(accepted.length(), 1);
@@ -290,7 +320,7 @@ fun accept_pays_the_owner_and_grants_an_active_stake() {
     assert_eq!(event_provider, PROVIDER);
     assert_eq!(event_owner, OWNER);
     assert_eq!(event_value, PAYMENT);
-    let created = event::events_by_type<RoyaltyGrantCreatedEvent<SHARE, CURRENCY>>();
+    let created = event::events_by_type<RoyaltyGrantCreatedEvent<CURRENCY>>();
     assert_eq!(created.length(), 1);
     let (
         created_grant_id,
@@ -327,8 +357,8 @@ fun accept_pays_the_owner_and_grants_an_active_stake() {
 #[test]
 fun accept_registers_the_stake_in_the_currency_pool() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
     let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     let grant_id = accept_with(&mut scenario, OWNER, offer_id, pool_id, SHARES, NOW);
     scenario.next_tx(STRANGER);
     let grant = take_grant(&scenario, grant_id);
@@ -343,8 +373,8 @@ fun accept_registers_the_stake_in_the_currency_pool() {
 #[test]
 fun stranger_accepts_keeps_the_owner_cap_and_the_owner_is_paid() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
     let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     let grant_id = accept_with(&mut scenario, STRANGER, offer_id, pool_id, SHARES, NOW);
     assert_offer_settled(&mut scenario, 0, PAYMENT);
     assert_eq!(test_scenario::settled_balance<CURRENCY>(STRANGER), 0);
@@ -368,8 +398,8 @@ fun stranger_accepts_keeps_the_owner_cap_and_the_owner_is_paid() {
 #[test]
 fun accepted_grant_sweeps_to_the_provider() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
     let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     let grant_id = accept_with(&mut scenario, OWNER, offer_id, pool_id, SHARES, NOW);
     deposit(&mut scenario, pool_id, 300);
     assert_eq!(sweep(&mut scenario, grant_id, pool_id), 300);
@@ -381,11 +411,46 @@ fun accepted_grant_sweeps_to_the_provider() {
     test_scenario::end(scenario);
 }
 
+#[test, expected_failure(abort_code = royalty_advance::EWrongPool)]
+fun accept_rejects_another_works_pool_and_stake() {
+    let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
+    scenario.next_tx(OWNER);
+    let mut other_parent = object::new(scenario.ctx());
+    let (other_issuance, mut other_shares) = share::new(&mut other_parent, SUPPLY, 6);
+    let mut other_pool = royalty_pool::new_for_testing<CURRENCY>(
+        &mut other_parent,
+        &other_issuance,
+    );
+    let other_stake = royalty_pool_stake::new(other_shares.split(SHARES), scenario.ctx());
+    let offer = take_offer(&scenario, offer_id);
+    let root = take_root(&scenario);
+    let (_grant, _owner_cap) = offer.accept(&mut other_pool, other_stake, &root, scenario.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = royalty_pool::EWrongIssuance)]
+fun accept_rejects_foreign_issuance_stake() {
+    let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
+    scenario.next_tx(OWNER);
+    let mut other_parent = object::new(scenario.ctx());
+    let (_other_issuance, mut other_shares) = share::new(&mut other_parent, SUPPLY, 6);
+    let foreign_stake = royalty_pool_stake::new(other_shares.split(SHARES), scenario.ctx());
+    let offer = take_offer(&scenario, offer_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
+    let (_grant, _owner_cap) = offer.accept(&mut pool, foreign_stake, &root, scenario.ctx());
+    abort
+}
+
 #[test, expected_failure(abort_code = royalty_advance::EWrongShares)]
 fun accept_rejects_wrong_shares() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
     let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     accept_with(&mut scenario, OWNER, offer_id, pool_id, SHARES + 1, NOW);
     abort
 }
@@ -393,8 +458,8 @@ fun accept_rejects_wrong_shares() {
 #[test, expected_failure(abort_code = royalty_advance::EExpired)]
 fun accept_rejects_at_expiry() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
     let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     accept_with(&mut scenario, OWNER, offer_id, pool_id, SHARES, EXPIRES_AT);
     abort
 }
@@ -402,9 +467,9 @@ fun accept_rejects_at_expiry() {
 #[test, expected_failure(abort_code = royalty_grant::EStakeRegistered)]
 fun accept_rejects_a_registered_stake() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
     let pool_id = new_pool<CURRENCY>(&mut scenario);
     let other_pool_id = new_pool<OTHER_CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     scenario.next_tx(OWNER);
     let offer = take_offer(&scenario, offer_id);
     let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
@@ -421,7 +486,8 @@ fun accept_rejects_a_registered_stake() {
 #[test]
 fun provider_cancels_with_the_cap() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     scenario.next_tx(PROVIDER);
     let cap = provider_cap(&scenario, offer_id);
     let cap_id = object::id(&cap);
@@ -446,7 +512,8 @@ fun provider_cancels_with_the_cap() {
 #[test]
 fun anyone_cancels_at_expiry() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     cancel_expired_at(&mut scenario, offer_id, EXPIRES_AT);
     let cancelled = event::events_by_type<RoyaltyAdvanceOfferCancelledEvent>();
     assert_eq!(cancelled.length(), 1);
@@ -467,7 +534,8 @@ fun anyone_cancels_at_expiry() {
 #[test, expected_failure(abort_code = royalty_advance::ENotExpired)]
 fun no_one_cancels_an_unexpired_offer_without_the_cap() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
     cancel_expired_at(&mut scenario, offer_id, EXPIRES_AT - 1);
     abort
 }
@@ -475,8 +543,9 @@ fun no_one_cancels_an_unexpired_offer_without_the_cap() {
 #[test, expected_failure(abort_code = derived_object::ESharedObjectRelease)]
 fun shared_provider_cap_cannot_cancel() {
     let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
     scenario.next_tx(PROVIDER);
-    let (offer, cap) = new_offer(&mut scenario, PAYMENT, SHARES);
+    let (offer, cap) = new_offer(&mut scenario, pool_id, PAYMENT, SHARES);
     let offer_id = object::id(&offer);
     transfer::public_share_object(cap);
     offer.share();
@@ -489,8 +558,9 @@ fun shared_provider_cap_cannot_cancel() {
 #[test, expected_failure(abort_code = royalty_advance::EUnauthorized)]
 fun another_offers_provider_cap_cannot_cancel() {
     let mut scenario = begin();
-    let offer_id = offer(&mut scenario);
-    let other_offer_id = offer(&mut scenario);
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
+    let other_offer_id = offer(&mut scenario, pool_id);
     scenario.next_tx(PROVIDER);
     let cap = provider_cap(&scenario, other_offer_id);
     take_offer(&scenario, offer_id).cancel(cap);

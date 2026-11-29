@@ -15,11 +15,13 @@ const EExpired: u64 = 2;
 const EWrongShares: u64 = 3;
 const ENotExpired: u64 = 4;
 const EUnauthorized: u64 = 5;
+const EWrongPool: u64 = 6;
 
 // === Structs ===
 
-public struct RoyaltyAdvanceOffer<phantom Share, phantom Currency> has key {
+public struct RoyaltyAdvanceOffer<phantom Currency> has key {
     id: UID,
+    pool_id: ID,
     payment: Balance<Currency>,
     provider: address,
     owner: address,
@@ -37,8 +39,9 @@ public struct RoyaltyAdvanceOfferProviderCapKey() has copy, drop, store;
 
 // === Events ===
 
-public struct RoyaltyAdvanceOfferCreatedEvent<phantom Share, phantom Currency> has copy, drop {
+public struct RoyaltyAdvanceOfferCreatedEvent<phantom Currency> has copy, drop {
     offer_id: ID,
+    pool_id: ID,
     provider: address,
     owner: address,
     value: u64,
@@ -70,7 +73,8 @@ public use fun royalty_advance_offer_provider_cap_offer_id as
 
 // === Public Functions ===
 
-public fun new<Share, Currency>(
+public fun new<Currency>(
+    pool: &RoyaltyPool<Currency>,
     payment: Balance<Currency>,
     provider: address,
     owner: address,
@@ -78,19 +82,21 @@ public fun new<Share, Currency>(
     terms: RoyaltyGrantTerms,
     expires_at_ms: u64,
     ctx: &mut TxContext,
-): (RoyaltyAdvanceOffer<Share, Currency>, RoyaltyAdvanceOfferProviderCap) {
+): (RoyaltyAdvanceOffer<Currency>, RoyaltyAdvanceOfferProviderCap) {
     let value = payment.value();
     assert!(value > 0, EZeroPayment);
     assert!(shares > 0, EZeroShares);
     assert!(expires_at_ms > clock::borrow().timestamp_ms(), EExpired);
+    let pool_id = object::id(pool);
     let mut id = object::new(ctx);
     let offer_id = id.to_inner();
     let cap = RoyaltyAdvanceOfferProviderCap {
         id: derived_object::claim(&mut id, RoyaltyAdvanceOfferProviderCapKey()),
         offer_id,
     };
-    emit(RoyaltyAdvanceOfferCreatedEvent<Share, Currency> {
+    emit(RoyaltyAdvanceOfferCreatedEvent<Currency> {
         offer_id,
+        pool_id,
         provider,
         owner,
         value,
@@ -102,6 +108,7 @@ public fun new<Share, Currency>(
     });
     let offer = RoyaltyAdvanceOffer {
         id,
+        pool_id,
         payment,
         provider,
         owner,
@@ -112,19 +119,20 @@ public fun new<Share, Currency>(
     (offer, cap)
 }
 
-public fun share<Share, Currency>(self: RoyaltyAdvanceOffer<Share, Currency>) {
+public fun share<Currency>(self: RoyaltyAdvanceOffer<Currency>) {
     transfer::share_object(self);
 }
 
-public fun accept<Share, Currency>(
-    self: RoyaltyAdvanceOffer<Share, Currency>,
-    pool: &mut RoyaltyPool<Share, Currency>,
-    stake: RoyaltyPoolStake<Share>,
+public fun accept<Currency>(
+    self: RoyaltyAdvanceOffer<Currency>,
+    pool: &mut RoyaltyPool<Currency>,
+    stake: RoyaltyPoolStake,
     root: &AccumulatorRoot,
     ctx: &mut TxContext,
-): (RoyaltyGrant<Share, Currency>, RoyaltyGrantOwnerCap) {
+): (RoyaltyGrant<Currency>, RoyaltyGrantOwnerCap) {
     let RoyaltyAdvanceOffer {
         id,
+        pool_id,
         payment,
         provider,
         owner,
@@ -132,6 +140,7 @@ public fun accept<Share, Currency>(
         terms,
         expires_at_ms,
     } = self;
+    assert!(object::id(pool) == pool_id, EWrongPool);
     assert!(clock::borrow().timestamp_ms() < expires_at_ms, EExpired);
     assert!(stake.value() == shares, EWrongShares);
     let value = payment.value();
@@ -157,7 +166,7 @@ public fun accept<Share, Currency>(
     (grant, owner_cap)
 }
 
-public fun cancel_expired<Share, Currency>(self: RoyaltyAdvanceOffer<Share, Currency>) {
+public fun cancel_expired<Currency>(self: RoyaltyAdvanceOffer<Currency>) {
     assert!(clock::borrow().timestamp_ms() >= self.expires_at_ms, ENotExpired);
     let RoyaltyAdvanceOffer { id, payment, provider, .. } = self;
     refund_and_delete(id, payment, provider);
@@ -170,33 +179,35 @@ public fun destroy_provider_cap(cap: RoyaltyAdvanceOfferProviderCap) {
 
 // === View Functions ===
 
-public fun provider<Share, Currency>(self: &RoyaltyAdvanceOffer<Share, Currency>): address {
+public fun pool_id<Currency>(self: &RoyaltyAdvanceOffer<Currency>): ID {
+    self.pool_id
+}
+
+public fun provider<Currency>(self: &RoyaltyAdvanceOffer<Currency>): address {
     self.provider
 }
 
-public fun owner<Share, Currency>(self: &RoyaltyAdvanceOffer<Share, Currency>): address {
+public fun owner<Currency>(self: &RoyaltyAdvanceOffer<Currency>): address {
     self.owner
 }
 
-public fun payment_value<Share, Currency>(self: &RoyaltyAdvanceOffer<Share, Currency>): u64 {
+public fun payment_value<Currency>(self: &RoyaltyAdvanceOffer<Currency>): u64 {
     self.payment.value()
 }
 
-public fun shares<Share, Currency>(self: &RoyaltyAdvanceOffer<Share, Currency>): u64 {
+public fun shares<Currency>(self: &RoyaltyAdvanceOffer<Currency>): u64 {
     self.shares
 }
 
-public fun terms<Share, Currency>(self: &RoyaltyAdvanceOffer<Share, Currency>): RoyaltyGrantTerms {
+public fun terms<Currency>(self: &RoyaltyAdvanceOffer<Currency>): RoyaltyGrantTerms {
     self.terms
 }
 
-public fun expires_at_ms<Share, Currency>(self: &RoyaltyAdvanceOffer<Share, Currency>): u64 {
+public fun expires_at_ms<Currency>(self: &RoyaltyAdvanceOffer<Currency>): u64 {
     self.expires_at_ms
 }
 
-public fun derive_provider_cap_address<Share, Currency>(
-    self: &RoyaltyAdvanceOffer<Share, Currency>,
-): address {
+public fun derive_provider_cap_address<Currency>(self: &RoyaltyAdvanceOffer<Currency>): address {
     derived_object::derive_address(object::id(self), RoyaltyAdvanceOfferProviderCapKey())
 }
 
@@ -206,8 +217,8 @@ public fun royalty_advance_offer_provider_cap_offer_id(cap: &RoyaltyAdvanceOffer
 
 // === Admin Functions ===
 
-public fun cancel<Share, Currency>(
-    self: RoyaltyAdvanceOffer<Share, Currency>,
+public fun cancel<Currency>(
+    self: RoyaltyAdvanceOffer<Currency>,
     cap: RoyaltyAdvanceOfferProviderCap,
 ) {
     assert!(cap.offer_id == self.id.to_inner(), EUnauthorized);
@@ -234,11 +245,12 @@ public fun derive_provider_cap_address_for_testing(offer_id: ID): address {
 }
 
 #[test_only]
-public fun royalty_advance_offer_created_fields_for_testing<Share, Currency>(
-    event: &RoyaltyAdvanceOfferCreatedEvent<Share, Currency>,
-): (ID, address, address, u64, u64, u16, Option<u64>, Option<u64>, u64) {
+public fun royalty_advance_offer_created_fields_for_testing<Currency>(
+    event: &RoyaltyAdvanceOfferCreatedEvent<Currency>,
+): (ID, ID, address, address, u64, u64, u16, Option<u64>, Option<u64>, u64) {
     (
         event.offer_id,
+        event.pool_id,
         event.provider,
         event.owner,
         event.value,

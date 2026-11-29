@@ -12,8 +12,8 @@ royalty_advance = { git = "https://github.com/misofm/framework.git", subdir = "r
 
 ## Objects
 
-- **RoyaltyAdvanceOffer\<Share, Currency\>** is a shared offer.
-  - It holds the payment in `Currency`, the `provider` and `owner` addresses, the number of `shares` asked for, the `RoyaltyGrantTerms`, and `expires_at_ms`.
+- **RoyaltyAdvanceOffer\<Currency\>** is a shared offer.
+  - It holds the bound `pool_id`, the payment in `Currency`, the `provider` and `owner` addresses, the number of `shares` asked for, the `RoyaltyGrantTerms`, and `expires_at_ms`.
   - `owner` is the rights holder who is paid. The `provider` pays the advance, becomes the grant's recipient and gets any refund, so it must be an address that can receive funds and a `key, store` cap: a wallet or a Party.
   - Nothing in it changes after creation. It is deleted when it is accepted or cancelled.
 - **RoyaltyAdvanceOfferProviderCap** (`key, store`) carries the `offer_id` and is what lets the provider cancel. `new` derives it from the offer, at `offer.derive_provider_cap_address()`, and returns it with the offer. `cancel` consumes it; after an accept or an expired cancel it points at a deleted offer, so its holder destroys it.
@@ -22,13 +22,13 @@ royalty_advance = { git = "https://github.com/misofm/framework.git", subdir = "r
 
 | Function | Who may call | What it does |
 |---|---|---|
-| `new<Share, Currency>` | anyone | Creates an offer holding the payment and returns it with its provider cap. |
+| `new<Currency>` | anyone | Creates an offer bound to `pool` holding the payment and returns it with its provider cap. |
 | `share` | anyone | Shares the offer. |
-| `accept` | anyone, before the offer expires | Takes a stake of exactly the offered shares, pays the owner, creates an active grant with the provider as recipient, sends the recipient cap to the provider, deletes the offer and returns the grant and its owner cap. |
+| `accept` | anyone, before the offer expires | Verifies `pool` matches `pool_id` (`EWrongPool`), takes a stake of that pool's issuance with exactly the offered shares, pays the owner, creates an active grant with the provider as recipient, sends the recipient cap to the provider, deletes the offer and returns the grant and its owner cap. |
 | `cancel` | `RoyaltyAdvanceOfferProviderCap` | Refunds the provider, deletes the offer and the cap, at any time. |
 | `cancel_expired` | anyone, once the offer expires | Refunds the provider and deletes the offer. |
 | `destroy_provider_cap` | the cap's holder | Deletes the cap. |
-| `provider`, `owner`, `payment_value`, `shares`, `terms`, `expires_at_ms` | anyone | Offer views. |
+| `pool_id`, `provider`, `owner`, `payment_value`, `shares`, `terms`, `expires_at_ms` | anyone | Offer views. |
 | `royalty_advance_offer_provider_cap_offer_id`, `derive_provider_cap_address` | anyone | The cap's offer, also callable as `cap.offer_id()`, and where the cap lives. |
 
 - **`new`** checks the payment, shares and expiry (see Errors). `royalty_grant::new_terms` has already checked the terms.
@@ -46,7 +46,9 @@ royalty_advance = { git = "https://github.com/misofm/framework.git", subdir = "r
 | 3 | `EWrongShares` | `royalty_advance::royalty_advance` | `accept` with a stake whose value isn't `shares` |
 | 4 | `ENotExpired` | `royalty_advance::royalty_advance` | `cancel_expired` before `expires_at_ms` |
 | 5 | `EUnauthorized` | `royalty_advance::royalty_advance` | `cancel` with another offer's cap |
+| 6 | `EWrongPool` | `royalty_advance::royalty_advance` | `accept` with a pool other than the offer's `pool_id` |
 | 4 | `EStakeRegistered` | `royalty_grant::royalty_grant` | `accept` with a stake registered in a pool |
+| 3 | `EWrongIssuance` | `royalty_pool::royalty_pool` | `accept` with a stake from another issuance |
 | 2 | `ESharedObjectRelease` | `sui::derived_object` | `cancel` with a shared provider cap |
 
 ## Flow
@@ -57,7 +59,7 @@ royalty_advance = { git = "https://github.com/misofm/framework.git", subdir = "r
 
 ## Events
 
-- `RoyaltyAdvanceOfferCreatedEvent<Share, Currency> { offer_id, provider, owner, value, shares, recipient_share_bps, repayment_value, duration_ms, expires_at_ms }`
+- `RoyaltyAdvanceOfferCreatedEvent<Currency> { offer_id, pool_id, provider, owner, value, shares, recipient_share_bps, repayment_value, duration_ms, expires_at_ms }`
 - `RoyaltyAdvanceOfferAcceptedEvent { offer_id, grant_id, provider, owner, value }`, alongside `royalty_grant`'s `RoyaltyGrantCreatedEvent` and `RoyaltyGrantActivatedEvent`. It is what tells indexers a grant was funded on-chain.
 - `RoyaltyAdvanceOfferCancelledEvent { offer_id, provider, value }`, from `cancel` and `cancel_expired`.
 
@@ -78,6 +80,7 @@ royalty_advance = { git = "https://github.com/misofm/framework.git", subdir = "r
 
 ## Integrator notes
 
+- **Pool binding.** `new` takes `&RoyaltyPool<Currency>` and stores its `pool_id`; `accept` checks `object::id(pool) == pool_id` (`EWrongPool`) before paying the owner, and `royalty_grant::new_active` registers the stake in `pool` (enforcing `stake.issuance_id() == pool.issuance_id()`). An owner cannot accept with another work's pool or shares.
 - **No Clock argument.** `new`, `accept` and `cancel_expired` read the time with `sui::clock::borrow()`, so callers no longer pass the Clock (`0x6`).
 - **`cancel` releases the provider cap's claim.** It removes the cap's derived-object marker from the offer with `derived_object::release`, which rebates its storage. A shared provider cap can never be released: `cancel` aborts `ESharedObjectRelease`, and the payment comes back only through `accept` or `cancel_expired`. Never share the provider cap.
 
