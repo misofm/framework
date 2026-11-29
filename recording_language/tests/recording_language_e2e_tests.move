@@ -17,15 +17,13 @@ use sui::{bcs::to_bytes, event::events_by_type, test_scenario::{Self as ts, Scen
 const ADMIN: address = @0xAD;
 const STRANGER: address = @0x51;
 
-public struct TestShare() has drop;
-
 fun language(code: vector<u8>): LanguageCode {
     language_code::new(code.to_string())
 }
 
-fun publish_recording(ts: &mut Scenario): (ID, RecordingAdminCap<TestShare>) {
-    let (comp, comp_cap) = composition::new_for_testing<TestShare>(ts.ctx());
-    let (rec, cap) = recording::new_for_testing<TestShare>(object::id(&comp), ts.ctx());
+fun publish_recording(ts: &mut Scenario): (ID, RecordingAdminCap) {
+    let (comp, comp_cap) = composition::new_for_testing(ts.ctx());
+    let (rec, cap) = recording::new_for_testing(object::id(&comp), ts.ctx());
     comp.share();
     destroy(comp_cap);
     let rec_id = object::id(&rec);
@@ -38,7 +36,7 @@ fun admin_sets_languages_on_a_published_shared_recording_and_a_stranger_reads_it
     let mut ts = ts::begin(ADMIN);
     let (rec_id, rec_cap) = publish_recording(&mut ts);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     assert!(!rl::has_languages(&rec));
     rl::set_languages(&mut rec, &rec_cap, vector[language(b"en"), language(b"fr")]);
     let events = events_by_type<RecordingLanguagesSetEvent>();
@@ -49,7 +47,7 @@ fun admin_sets_languages_on_a_published_shared_recording_and_a_stranger_reads_it
     assert_eq!(to_bytes(&events[0]).length(), 39);
     ts::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     assert!(rl::has_languages(&rec));
     let got = rl::languages(&rec);
     assert_eq!(got.length(), 2);
@@ -57,7 +55,7 @@ fun admin_sets_languages_on_a_published_shared_recording_and_a_stranger_reads_it
     assert_eq!(got[1].code(), b"fr".to_string());
     ts::return_shared(rec);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     rl::set_languages(&mut rec, &rec_cap, vector[language(b"en"), language(b"fr")]);
     assert_eq!(events_by_type<RecordingLanguagesSetEvent>().length(), 0);
     rl::set_languages(&mut rec, &rec_cap, vector[]);
@@ -76,7 +74,7 @@ fun admin_sets_languages_on_a_published_shared_recording_and_a_stranger_reads_it
     assert_eq!(to_bytes(&cleared[0]).length(), 32);
     ts::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     assert!(!rl::has_languages(&rec));
     ts::return_shared(rec);
     destroy(rec_cap);
@@ -88,12 +86,12 @@ fun reading_after_clear_aborts_for_any_reader() {
     let mut ts = ts::begin(ADMIN);
     let (_, rec_cap) = publish_recording(&mut ts);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     rl::set_languages(&mut rec, &rec_cap, vector[language(b"en")]);
     rl::clear_languages(&mut rec, &rec_cap);
     ts::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     let _ = rl::languages(&rec);
     ts::return_shared(rec);
     destroy(rec_cap);
@@ -105,7 +103,7 @@ fun duplicate_language_aborts_against_a_shared_recording() {
     let mut ts = ts::begin(ADMIN);
     let (_, rec_cap) = publish_recording(&mut ts);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     rl::set_languages(&mut rec, &rec_cap, vector[language(b"en"), language(b"en")]);
     ts::return_shared(rec);
     destroy(rec_cap);

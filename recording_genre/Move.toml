@@ -6,4 +6,4 @@ authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 
 [dependencies]
 genre = { local = "../genre" }
-miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
+miso_music = { local = "../../music-protocol" }

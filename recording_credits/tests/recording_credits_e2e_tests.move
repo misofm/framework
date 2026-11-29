@@ -17,8 +17,6 @@ use sui::{event::events_by_type, test_scenario::{Self, Scenario}};
 const ADMIN: address = @0xAD;
 const STRANGER: address = @0x51;
 
-public struct TestShare() has drop;
-
 fun vocalist(name: vector<u8>): Credit<RecordingPartyRole> {
     credit::new(name.to_string(), vector[rpr::new_vocalist_role(option::none())])
 }
@@ -27,9 +25,9 @@ fun producer(name: vector<u8>): Credit<RecordingPartyRole> {
     credit::new(name.to_string(), vector[rpr::new_producer_role(option::none())])
 }
 
-fun publish_shared_recording(ts: &mut Scenario): RecordingAdminCap<TestShare> {
-    let (comp, comp_cap) = composition::new_for_testing<TestShare>(ts.ctx());
-    let (rec, cap) = recording::new_for_testing<TestShare>(object::id(&comp), ts.ctx());
+fun publish_shared_recording(ts: &mut Scenario): RecordingAdminCap {
+    let (comp, comp_cap) = composition::new_for_testing(ts.ctx());
+    let (rec, cap) = recording::new_for_testing(object::id(&comp), ts.ctx());
     comp.share();
     destroy(comp_cap);
     rec.share();
@@ -41,7 +39,7 @@ fun full_credit_lifecycle_on_published_shared_recording() {
     let mut ts = test_scenario::begin(ADMIN);
     let cap = publish_shared_recording(&mut ts);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     let (lead, lead_cap) = party::new(ts.ctx());
     let (guest, guest_cap) = party::new(ts.ctx());
     let lead_id = object::id(&lead);
@@ -94,7 +92,7 @@ fun full_credit_lifecycle_on_published_shared_recording() {
     assert_eq!(credits::credits(&rec)[&guest_id], guest_credit);
     test_scenario::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     assert_eq!(credits::credits(&rec).length(), 2);
     assert!(credits::is_primary_artist(&rec, lead_id));
     assert!(credits::is_featured_artist(&rec, guest_id));
@@ -116,7 +114,7 @@ fun remove_all_credits_then_remove_again_fails_on_published_recording() {
     let mut ts = test_scenario::begin(ADMIN);
     let cap = publish_shared_recording(&mut ts);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     let (p, _pc) = party::new(ts.ctx());
     let (featured, _featured_pc) = party::new(ts.ctx());
     let pid = object::id(&p);
@@ -154,11 +152,11 @@ fun remove_all_credits_then_remove_again_fails_on_published_recording() {
     assert!(!credits::is_featured_artist(&rec, featured_id));
     test_scenario::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     assert!(!credits::has_credits(&rec));
     test_scenario::return_shared(rec);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     credits::remove_credit(&mut rec, &cap, pid);
     abort
 }

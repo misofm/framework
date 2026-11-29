@@ -27,9 +27,7 @@ const TEN_CODES: vector<vector<u8>> = vector[
     b"zh",
 ];
 
-public struct TestShare() has drop;
-
-fun new_recording(ctx: &mut TxContext): (Recording<TestShare>, RecordingAdminCap<TestShare>) {
+fun new_recording(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
     recording::new_for_testing(object::id_from_address(@0xC0FFEE), ctx)
 }
 
@@ -45,7 +43,7 @@ fun strings(codes: vector<vector<u8>>): vector<String> {
     codes.map!(|code| code.to_string())
 }
 
-fun stored_codes(rec: &Recording<TestShare>): vector<String> {
+fun stored_codes(rec: &Recording): vector<String> {
     rl::languages(rec).map_ref!(|language| language.code())
 }
 
@@ -301,4 +299,31 @@ fun invalid_replacement_aborts_without_touching_the_stored_value() {
 #[test, expected_failure(abort_code = language_code::EInvalidLanguageCode)]
 fun invalid_code_is_rejected_by_the_primitive() {
     let _ = language(b"zzz");
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun set_languages_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    rl::set_languages(&mut rec, &other_cap, vector[language(b"en")]);
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun clear_languages_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    rl::set_languages(&mut rec, &cap, vector[language(b"en")]);
+    rl::clear_languages(&mut rec, &other_cap);
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
 }

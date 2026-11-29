@@ -52,35 +52,27 @@ public struct RecordingCreditRemovedEvent has copy, drop {
 
 // === View Functions ===
 
-public fun has_credits<RecordingShare>(recording: &Recording<RecordingShare>): bool {
+public fun has_credits(recording: &Recording): bool {
     df::exists(recording.uid(), RecordingCreditsKey())
 }
 
-public fun credits<RecordingShare>(
-    recording: &Recording<RecordingShare>,
-): &VecMap<ID, Credit<RecordingPartyRole>> {
+public fun credits(recording: &Recording): &VecMap<ID, Credit<RecordingPartyRole>> {
     &borrow(recording.uid()).credits
 }
 
-public fun is_primary_artist<RecordingShare>(
-    recording: &Recording<RecordingShare>,
-    party_id: ID,
-): bool {
+public fun is_primary_artist(recording: &Recording, party_id: ID): bool {
     has_role(recording, party_id, new_primary_role())
 }
 
-public fun is_featured_artist<RecordingShare>(
-    recording: &Recording<RecordingShare>,
-    party_id: ID,
-): bool {
+public fun is_featured_artist(recording: &Recording, party_id: ID): bool {
     has_role(recording, party_id, new_featured_role())
 }
 
 // === Admin Functions ===
 
-public fun add_credit<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun add_credit(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     party: &Party,
     credit: Credit<RecordingPartyRole>,
 ) {
@@ -106,11 +98,7 @@ public fun add_credit<RecordingShare>(
     emit(RecordingCreditAddedEvent { recording_id, party_id, display_name, roles });
 }
 
-public fun remove_credit<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-    party_id: ID,
-) {
+public fun remove_credit(recording: &mut Recording, cap: &RecordingAdminCap, party_id: ID) {
     let recording_id = object::id(recording);
     let uid = recording.uid_mut(cap);
     assert!(df::exists(uid, RecordingCreditsKey()), ENoCredits);
@@ -131,11 +119,7 @@ fun borrow(uid: &UID): &RecordingCredits {
     df::borrow(uid, RecordingCreditsKey())
 }
 
-fun has_role<RecordingShare>(
-    recording: &Recording<RecordingShare>,
-    party_id: ID,
-    role: RecordingPartyRole,
-): bool {
+fun has_role(recording: &Recording, party_id: ID, role: RecordingPartyRole): bool {
     has_credits(recording) &&
         borrow(recording.uid()).credits.try_get(&party_id).is_some_and!(|credit| credit.roles().contains(&role))
 }

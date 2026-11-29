@@ -35,20 +35,20 @@ public struct RecordingLanguagesClearedEvent has copy, drop {
 
 // === View Functions ===
 
-public fun has_languages<RecordingShare>(recording: &Recording<RecordingShare>): bool {
+public fun has_languages(recording: &Recording): bool {
     df::exists(recording.uid(), RecordingLanguageKey())
 }
 
-public fun languages<RecordingShare>(recording: &Recording<RecordingShare>): &vector<LanguageCode> {
+public fun languages(recording: &Recording): &vector<LanguageCode> {
     assert!(has_languages(recording), ENoLanguages);
     df::borrow(recording.uid(), RecordingLanguageKey())
 }
 
 // === Admin Functions ===
 
-public fun set_languages<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun set_languages(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     languages: vector<LanguageCode>,
 ) {
     assert!(languages.length() <= MAX_LANGUAGES, ETooManyLanguages);
@@ -72,10 +72,7 @@ public fun set_languages<RecordingShare>(
     });
 }
 
-public fun clear_languages<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-) {
+public fun clear_languages(recording: &mut Recording, cap: &RecordingAdminCap) {
     let recording_id = object::id(recording);
     let uid = recording.uid_mut(cap);
     if (df::exists(uid, RecordingLanguageKey())) {

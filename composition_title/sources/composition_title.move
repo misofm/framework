@@ -34,22 +34,18 @@ public struct CompositionTitleClearedEvent has copy, drop {
 
 // === View Functions ===
 
-public fun has_title<CompositionShare>(composition: &Composition<CompositionShare>): bool {
+public fun has_title(composition: &Composition): bool {
     df::exists(composition.uid(), CompositionTitleKey())
 }
 
-public fun title<CompositionShare>(composition: &Composition<CompositionShare>): &String {
+public fun title(composition: &Composition): &String {
     assert!(has_title(composition), ENoTitle);
     df::borrow(composition.uid(), CompositionTitleKey())
 }
 
 // === Admin Functions ===
 
-public fun set_title<CompositionShare>(
-    composition: &mut Composition<CompositionShare>,
-    cap: &CompositionAdminCap<CompositionShare>,
-    title: String,
-) {
+public fun set_title(composition: &mut Composition, cap: &CompositionAdminCap, title: String) {
     let bytes = title.as_bytes();
     assert!(!bytes.is_empty(), EEmptyTitle);
     assert!(bytes.length() <= MAX_TITLE_LENGTH, ETitleTooLong);
@@ -65,10 +61,7 @@ public fun set_title<CompositionShare>(
     emit(CompositionTitleSetEvent { composition_id, title });
 }
 
-public fun clear_title<CompositionShare>(
-    composition: &mut Composition<CompositionShare>,
-    cap: &CompositionAdminCap<CompositionShare>,
-) {
+public fun clear_title(composition: &mut Composition, cap: &CompositionAdminCap) {
     let composition_id = object::id(composition);
     let uid = composition.uid_mut(cap);
     if (!df::exists(uid, CompositionTitleKey())) return;

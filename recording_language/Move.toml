@@ -5,5 +5,5 @@ license = "FSL-1.1-ALv2"
 authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 
 [dependencies]
-miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "430424a678f2387090850417eacbaa1bb46d1fb7" }
+miso_music = { local = "../../music-protocol" }
 language_code = { git = "https://github.com/unconfirmedlabs/language_code.git", rev = "0b317ca1e9122c75440e4d2c801079feb4b7a366" }

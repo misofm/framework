@@ -16,11 +16,9 @@ use sui::{bcs::to_bytes, event::events_by_type, test_scenario::{Self as ts, Scen
 const ADMIN: address = @0xAD;
 const STRANGER: address = @0x51;
 
-public struct TestShare() has drop;
-
-fun publish_recording(ts: &mut Scenario): (ID, RecordingAdminCap<TestShare>) {
-    let (comp, comp_cap) = composition::new_for_testing<TestShare>(ts.ctx());
-    let (rec, cap) = recording::new_for_testing<TestShare>(object::id(&comp), ts.ctx());
+fun publish_recording(ts: &mut Scenario): (ID, RecordingAdminCap) {
+    let (comp, comp_cap) = composition::new_for_testing(ts.ctx());
+    let (rec, cap) = recording::new_for_testing(object::id(&comp), ts.ctx());
     comp.share();
     destroy(comp_cap);
     let rec_id = object::id(&rec);
@@ -33,7 +31,7 @@ fun admin_rates_a_published_shared_recording_and_a_stranger_reads_it() {
     let mut ts = ts::begin(ADMIN);
     let (rec_id, rec_cap) = publish_recording(&mut ts);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     assert!(!adv::has_advisory(&rec));
     adv::set_advisory(&mut rec, &rec_cap, adv::explicit());
     let events = events_by_type<RecordingAdvisorySetEvent>();
@@ -44,12 +42,12 @@ fun admin_rates_a_published_shared_recording_and_a_stranger_reads_it() {
     assert_eq!(to_bytes(&events[0]).length(), 33);
     ts::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     assert!(adv::has_advisory(&rec));
     assert!(adv::advisory(&rec).is_explicit());
     ts::return_shared(rec);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     adv::set_advisory(&mut rec, &rec_cap, adv::explicit());
     assert_eq!(events_by_type<RecordingAdvisorySetEvent>().length(), 0);
     adv::set_advisory(&mut rec, &rec_cap, adv::not_explicit());
@@ -63,7 +61,7 @@ fun admin_rates_a_published_shared_recording_and_a_stranger_reads_it() {
     assert_eq!(to_bytes(&cleared[0]).length(), 32);
     ts::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     assert!(!adv::has_advisory(&rec));
     ts::return_shared(rec);
     destroy(rec_cap);
@@ -75,12 +73,12 @@ fun reading_after_clear_aborts_for_any_reader() {
     let mut ts = ts::begin(ADMIN);
     let (_, rec_cap) = publish_recording(&mut ts);
     ts.next_tx(ADMIN);
-    let mut rec = ts.take_shared<Recording<TestShare>>();
+    let mut rec = ts.take_shared<Recording>();
     adv::set_advisory(&mut rec, &rec_cap, adv::explicit());
     adv::clear_advisory(&mut rec, &rec_cap);
     ts::return_shared(rec);
     ts.next_tx(STRANGER);
-    let rec = ts.take_shared<Recording<TestShare>>();
+    let rec = ts.take_shared<Recording>();
     let _ = adv::advisory(&rec);
     ts::return_shared(rec);
     destroy(rec_cap);

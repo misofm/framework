@@ -38,12 +38,12 @@ public struct RecordingMasterRemovedEvent<
 
 // === View Functions ===
 
-public fun has_master<RecordingShare>(recording: &Recording<RecordingShare>, blob_id: u256): bool {
+public fun has_master(recording: &Recording, blob_id: u256): bool {
     df::exists(recording.uid(), RecordingMasterKey(blob_id))
 }
 
-public fun master<RecordingShare, AudioVerifier, Format: store + drop, Layout: store + drop>(
-    recording: &Recording<RecordingShare>,
+public fun master<AudioVerifier, Format: store + drop, Layout: store + drop>(
+    recording: &Recording,
     blob_id: u256,
 ): &Audio<AudioVerifier, Format, Layout> {
     assert!(has_master(recording, blob_id), EMasterNotFound);
@@ -52,9 +52,9 @@ public fun master<RecordingShare, AudioVerifier, Format: store + drop, Layout: s
 
 // === Admin Functions ===
 
-public fun add_master<RecordingShare, AudioVerifier, Format: store + drop, Layout: store + drop>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun add_master<AudioVerifier, Format: store + drop, Layout: store + drop>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     audio: Audio<AudioVerifier, Format, Layout>,
 ) {
     let recording_id = object::id(recording);
@@ -66,14 +66,9 @@ public fun add_master<RecordingShare, AudioVerifier, Format: store + drop, Layou
     emit(RecordingMasterAddedEvent<AudioVerifier, Format, Layout> { recording_id, blob_id });
 }
 
-public fun remove_master<
-    RecordingShare,
-    AudioVerifier,
-    Format: store + drop,
-    Layout: store + drop,
->(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun remove_master<AudioVerifier, Format: store + drop, Layout: store + drop>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     blob_id: u256,
 ): Audio<AudioVerifier, Format, Layout> {
     let recording_id = object::id(recording);

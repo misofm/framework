@@ -9,10 +9,8 @@ use miso_music::composition::{Self, Composition, CompositionAdminCap};
 use std::{string::String, unit_test::{assert_eq, destroy}};
 use sui::{bcs::to_bytes, dynamic_field as df, event};
 
-public struct TestShare() has drop;
-
-fun new_composition(ctx: &mut TxContext): (Composition<TestShare>, CompositionAdminCap<TestShare>) {
-    composition::new_for_testing<TestShare>(ctx)
+fun new_composition(ctx: &mut TxContext): (Composition, CompositionAdminCap) {
+    composition::new_for_testing(ctx)
 }
 
 fun title_of_length(length: u64): String {
@@ -326,4 +324,31 @@ fun over_max_length_aborts_on_replace() {
     ct::set_title(&mut comp, &cap, title_of_length(301));
     destroy(comp);
     destroy(cap);
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun set_title_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut comp, cap) = new_composition(ctx);
+    let (other, other_cap) = new_composition(ctx);
+    ct::set_title(&mut comp, &other_cap, b"So What".to_string());
+    destroy(comp);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+}
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun clear_title_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut comp, cap) = new_composition(ctx);
+    let (other, other_cap) = new_composition(ctx);
+    ct::set_title(&mut comp, &cap, b"So What".to_string());
+    ct::clear_title(&mut comp, &other_cap);
+    destroy(comp);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
 }

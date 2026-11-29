@@ -24,7 +24,7 @@ has none.
 
 ## API
 
-Writes require the recording's `&RecordingAdminCap<RecordingShare>` and go
+Writes require the recording's `&RecordingAdminCap` and go
 through `recording::uid_mut(cap)`; the share type ties the cap to its one
 recording. Views are permissionless.
 
@@ -59,8 +59,8 @@ The added event carries the genre's display name, so an indexer needs no
 ## Dependencies
 
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `bc547c79a2d3a6db6543ba7b12260ce70b93731c` — `Recording<RecordingShare>`
-  and its type-bound `RecordingAdminCap<RecordingShare>`.
+  `bc547c79a2d3a6db6543ba7b12260ce70b93731c` — `Recording`
+  and its ID-bound `RecordingAdminCap`.
 - [`genre`](../genre), a local path dependency in this repository —
   the canonical shared genre vocabulary.
 

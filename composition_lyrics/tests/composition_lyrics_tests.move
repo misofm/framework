@@ -10,10 +10,8 @@ use miso_music::composition::{Self, Composition, CompositionAdminCap};
 use std::unit_test::{assert_eq, destroy};
 use sui::{bcs, event, test_scenario};
 
-public struct TestShare() has drop;
-
-fun new_composition(ctx: &mut TxContext): (Composition<TestShare>, CompositionAdminCap<TestShare>) {
-    composition::new_for_testing<TestShare>(ctx)
+fun new_composition(ctx: &mut TxContext): (Composition, CompositionAdminCap) {
+    composition::new_for_testing(ctx)
 }
 
 fun assert_set_event(
@@ -210,26 +208,26 @@ fun published_composition_supports_edits_and_permissionless_reads() {
     comp.share();
     transfer::public_transfer(cap, @0xA);
     ts.next_tx(@0xA);
-    let mut comp = ts.take_shared<Composition<TestShare>>();
-    let cap = ts.take_from_sender<CompositionAdminCap<TestShare>>();
+    let mut comp = ts.take_shared<Composition>();
+    let cap = ts.take_from_sender<CompositionAdminCap>();
     cl::set_lyrics(&mut comp, &cap, lc::new(b"en".to_string()), vector[1]);
     cl::set_lyrics(&mut comp, &cap, lc::new(b"ja".to_string()), vector[2]);
     ts.return_to_sender(cap);
     test_scenario::return_shared(comp);
     ts.next_tx(@0xB);
-    let comp = ts.take_shared<Composition<TestShare>>();
+    let comp = ts.take_shared<Composition>();
     assert_eq!(*cl::lyrics(&comp, lc::new(b"en".to_string())), vector[1]);
     assert_eq!(*cl::lyrics(&comp, lc::new(b"ja".to_string())), vector[2]);
     test_scenario::return_shared(comp);
     ts.next_tx(@0xA);
-    let mut comp = ts.take_shared<Composition<TestShare>>();
-    let cap = ts.take_from_sender<CompositionAdminCap<TestShare>>();
+    let mut comp = ts.take_shared<Composition>();
+    let cap = ts.take_from_sender<CompositionAdminCap>();
     cl::set_lyrics(&mut comp, &cap, lc::new(b"en".to_string()), vector[3]);
     cl::clear_lyrics(&mut comp, &cap, lc::new(b"ja".to_string()));
     ts.return_to_sender(cap);
     test_scenario::return_shared(comp);
     ts.next_tx(@0xB);
-    let comp = ts.take_shared<Composition<TestShare>>();
+    let comp = ts.take_shared<Composition>();
     assert_eq!(*cl::lyrics(&comp, lc::new(b"en".to_string())), vector[3]);
     assert!(!cl::has_lyrics(&comp, lc::new(b"ja".to_string())));
     test_scenario::return_shared(comp);
@@ -254,6 +252,34 @@ fun compositions_have_separate_lyrics_and_identified_events() {
     assert_eq!(second_lyrics, vector[2]);
     cl::clear_lyrics(&mut comp, &cap, en);
     assert_eq!(*cl::lyrics(&other, en), vector[2]);
+    destroy(comp);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun set_lyrics_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut comp, cap) = new_composition(ctx);
+    let (other, other_cap) = new_composition(ctx);
+    cl::set_lyrics(&mut comp, &other_cap, lc::new(b"en".to_string()), b"hello");
+    destroy(comp);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+}
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun clear_lyrics_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut comp, cap) = new_composition(ctx);
+    let (other, other_cap) = new_composition(ctx);
+    let lang = lc::new(b"en".to_string());
+    cl::set_lyrics(&mut comp, &cap, lang, b"hello");
+    cl::clear_lyrics(&mut comp, &other_cap, lang);
     destroy(comp);
     destroy(cap);
     destroy(other);

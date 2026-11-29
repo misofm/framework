@@ -32,17 +32,13 @@ public struct RecordingGenreRemovedEvent has copy, drop {
 
 // === View Functions ===
 
-public fun has_genre<RecordingShare>(recording: &Recording<RecordingShare>, genre_id: ID): bool {
+public fun has_genre(recording: &Recording, genre_id: ID): bool {
     df::exists(recording.uid(), RecordingGenreKey(genre_id))
 }
 
 // === Admin Functions ===
 
-public fun add_genre<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-    genre: &Genre,
-) {
+public fun add_genre(recording: &mut Recording, cap: &RecordingAdminCap, genre: &Genre) {
     let recording_id = object::id(recording);
     let genre_id = object::id(genre);
     let uid = recording.uid_mut(cap);
@@ -51,11 +47,7 @@ public fun add_genre<RecordingShare>(
     emit(RecordingGenreAddedEvent { recording_id, genre_id, genre_name: *genre.name() });
 }
 
-public fun remove_genre<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-    genre_id: ID,
-) {
+public fun remove_genre(recording: &mut Recording, cap: &RecordingAdminCap, genre_id: ID) {
     let recording_id = object::id(recording);
     let uid = recording.uid_mut(cap);
     assert!(df::exists(uid, RecordingGenreKey(genre_id)), EGenreNotFound);

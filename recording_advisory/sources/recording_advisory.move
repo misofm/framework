@@ -40,11 +40,11 @@ public fun not_explicit(): Advisory { Advisory::NotExplicit }
 
 // === View Functions ===
 
-public fun has_advisory<RecordingShare>(recording: &Recording<RecordingShare>): bool {
+public fun has_advisory(recording: &Recording): bool {
     df::exists(recording.uid(), RecordingAdvisoryKey())
 }
 
-public fun advisory<RecordingShare>(recording: &Recording<RecordingShare>): Advisory {
+public fun advisory(recording: &Recording): Advisory {
     assert!(has_advisory(recording), ENoAdvisory);
     *df::borrow(recording.uid(), RecordingAdvisoryKey())
 }
@@ -65,11 +65,7 @@ public fun is_not_explicit(self: &Advisory): bool {
 
 // === Admin Functions ===
 
-public fun set_advisory<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-    advisory: Advisory,
-) {
+public fun set_advisory(recording: &mut Recording, cap: &RecordingAdminCap, advisory: Advisory) {
     let recording_id = object::id(recording);
     let uid = recording.uid_mut(cap);
     if (df::exists(uid, RecordingAdvisoryKey())) {
@@ -82,10 +78,7 @@ public fun set_advisory<RecordingShare>(
     emit(RecordingAdvisorySetEvent { recording_id, advisory });
 }
 
-public fun clear_advisory<RecordingShare>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-) {
+public fun clear_advisory(recording: &mut Recording, cap: &RecordingAdminCap) {
     let recording_id = object::id(recording);
     let uid = recording.uid_mut(cap);
     if (df::exists(uid, RecordingAdvisoryKey())) {

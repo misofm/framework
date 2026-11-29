@@ -10,14 +10,12 @@ use ori::{confidentiality, data};
 use recording_master::recording_master::{
     Self as rm,
     RecordingMasterAddedEvent,
-    RecordingMasterRemovedEvent
+    RecordingMasterRemovedEvent,
 };
 use std::unit_test::{assert_eq, destroy};
 use sui::{dynamic_field, event::events_by_type};
 
 // === Test Types ===
-
-public struct TestShare() has drop;
 
 public struct TestAudioVerifier() has drop;
 
@@ -35,7 +33,7 @@ const SEALED_DEK: vector<u8> = x"5e5e5e5e";
 
 // === Helpers ===
 
-fun new_recording(ctx: &mut TxContext): (Recording<TestShare>, RecordingAdminCap<TestShare>) {
+fun new_recording(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
     recording::new_for_testing(object::id_from_address(@0xC0FFEE), ctx)
 }
 
@@ -56,7 +54,7 @@ fun immersive(): Audio<TestAudioVerifier, TestFormat, TestLayout> {
     master(IMMERSIVE, 12)
 }
 
-fun finish(recording: Recording<TestShare>, cap: RecordingAdminCap<TestShare>) {
+fun finish(recording: Recording, cap: RecordingAdminCap) {
     destroy(recording);
     destroy(cap);
 }
@@ -69,7 +67,7 @@ fun add_master_stores_the_audio_under_its_blob_id() {
     assert!(!rm::has_master(&recording, STEREO));
     rm::add_master(&mut recording, &cap, stereo());
     assert!(rm::has_master(&recording, STEREO));
-    let master = rm::master<_, TestAudioVerifier, TestFormat, TestLayout>(&recording, STEREO);
+    let master = rm::master<TestAudioVerifier, TestFormat, TestLayout>(&recording, STEREO);
     assert_eq!(*master.format(), TestFormat(2));
     assert_eq!(*master.layout(), TestLayout(vector[0, 1]));
     assert_eq!(master.data().blob_id(), STEREO);
@@ -98,7 +96,7 @@ fun different_mixes_are_separate_masters() {
     rm::add_master(&mut recording, &cap, immersive());
     assert!(rm::has_master(&recording, STEREO));
     assert!(rm::has_master(&recording, IMMERSIVE));
-    let immersive = rm::master<_, TestAudioVerifier, TestFormat, TestLayout>(
+    let immersive = rm::master<TestAudioVerifier, TestFormat, TestLayout>(
         &recording,
         IMMERSIVE,
     );
@@ -139,7 +137,7 @@ fun remove_master_returns_the_audio_and_emits_it() {
     let (mut recording, cap) = new_recording(&mut tx_context::dummy());
     rm::add_master(&mut recording, &cap, stereo());
     rm::add_master(&mut recording, &cap, immersive());
-    let removed = rm::remove_master<_, TestAudioVerifier, TestFormat, TestLayout>(
+    let removed = rm::remove_master<TestAudioVerifier, TestFormat, TestLayout>(
         &mut recording,
         &cap,
         STEREO,
@@ -162,7 +160,7 @@ fun remove_master_returns_the_audio_and_emits_it() {
 fun a_removed_master_can_be_added_again() {
     let (mut recording, cap) = new_recording(&mut tx_context::dummy());
     rm::add_master(&mut recording, &cap, stereo());
-    let removed = rm::remove_master<_, TestAudioVerifier, TestFormat, TestLayout>(
+    let removed = rm::remove_master<TestAudioVerifier, TestFormat, TestLayout>(
         &mut recording,
         &cap,
         STEREO,
@@ -179,7 +177,7 @@ fun a_removed_master_can_be_added_again() {
 #[test, expected_failure(abort_code = rm::EMasterNotFound)]
 fun removing_a_missing_master_aborts() {
     let (mut recording, cap) = new_recording(&mut tx_context::dummy());
-    let _audio = rm::remove_master<_, TestAudioVerifier, TestFormat, TestLayout>(
+    let _audio = rm::remove_master<TestAudioVerifier, TestFormat, TestLayout>(
         &mut recording,
         &cap,
         STEREO,
@@ -191,7 +189,7 @@ fun removing_a_missing_master_aborts() {
 fun removing_with_other_types_aborts() {
     let (mut recording, cap) = new_recording(&mut tx_context::dummy());
     rm::add_master(&mut recording, &cap, stereo());
-    let _audio = rm::remove_master<_, OtherAudioVerifier, TestFormat, TestLayout>(
+    let _audio = rm::remove_master<OtherAudioVerifier, TestFormat, TestLayout>(
         &mut recording,
         &cap,
         STEREO,
@@ -204,7 +202,7 @@ fun removing_with_other_types_aborts() {
 #[test, expected_failure(abort_code = rm::EMasterNotFound)]
 fun reading_a_missing_master_aborts() {
     let (recording, _cap) = new_recording(&mut tx_context::dummy());
-    rm::master<_, TestAudioVerifier, TestFormat, TestLayout>(&recording, STEREO);
+    rm::master<TestAudioVerifier, TestFormat, TestLayout>(&recording, STEREO);
     abort
 }
 
@@ -212,6 +210,33 @@ fun reading_a_missing_master_aborts() {
 fun reading_with_other_types_aborts() {
     let (mut recording, cap) = new_recording(&mut tx_context::dummy());
     rm::add_master(&mut recording, &cap, stereo());
-    rm::master<_, TestAudioVerifier, TestFormat, TestFormat>(&recording, STEREO);
+    rm::master<TestAudioVerifier, TestFormat, TestFormat>(&recording, STEREO);
     abort
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun add_master_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    rm::add_master(&mut rec, &other_cap, stereo());
+    finish(rec, cap);
+    finish(other, other_cap);
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun remove_master_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    rm::add_master(&mut rec, &cap, stereo());
+    let _audio = rm::remove_master<TestAudioVerifier, TestFormat, TestLayout>(
+        &mut rec,
+        &other_cap,
+        STEREO,
+    );
+    finish(rec, cap);
+    finish(other, other_cap);
 }

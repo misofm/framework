@@ -48,8 +48,8 @@ and go through the cap-gated `composition::uid_mut`; views are permissionless.
 | `lyrics(composition, language): &vector<u8>` | Borrows the stored bytes | `ENoLyrics` (0) when absent |
 | `max_lyrics_length(): u64` | The compressed-byte limit (32,768) | — |
 
-Core authorizes by type: the cap's `CompositionShare` must match the
-composition's, so a cap for another composition does not type-check.
+Core authorizes by ID: `uid_mut` checks that the cap's `composition_id` matches
+the composition and aborts `composition::EUnauthorized` otherwise.
 
 ## Events
 

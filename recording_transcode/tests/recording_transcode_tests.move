@@ -20,8 +20,6 @@ use sui::{dynamic_field, event::events_by_type};
 
 // === Test Types ===
 
-public struct TestShare() has drop;
-
 public struct TestTranscoder() has drop;
 
 public struct OtherTranscoder() has drop;
@@ -50,10 +48,8 @@ fun master(blob_id: u256): Audio<TestMasterVerifier, TestFormat, TestFormat> {
     )
 }
 
-fun recording_with_masters(
-    ctx: &mut TxContext,
-): (Recording<TestShare>, RecordingAdminCap<TestShare>) {
-    let (mut recording, cap) = recording::new_for_testing<TestShare>(
+fun recording_with_masters(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
+    let (mut recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0FFEE),
         ctx,
     );
@@ -74,7 +70,7 @@ fun transcode(blob_id: u256): RecordingTranscode<TestTranscoder> {
     rt::new(TestTranscoder(), quilt(blob_id), preview())
 }
 
-fun finish(recording: Recording<TestShare>, cap: RecordingAdminCap<TestShare>) {
+fun finish(recording: Recording, cap: RecordingAdminCap) {
     destroy(recording);
     destroy(cap);
 }
@@ -116,7 +112,7 @@ fun add_transcode_keeps_it_under_the_master_and_emits_it() {
     rt::add_transcode(&mut recording, &cap, MASTER, transcode(QUILT));
     assert!(rt::has_transcode(&recording, MASTER));
     assert!(!rt::has_transcode(&recording, OTHER_MASTER));
-    assert_eq!(rt::transcode<_, TestTranscoder>(&recording, MASTER).data().blob_id(), QUILT);
+    assert_eq!(rt::transcode<TestTranscoder>(&recording, MASTER).data().blob_id(), QUILT);
     let events = events_by_type<RecordingTranscodeSetEvent<TestTranscoder>>();
     assert_eq!(events.length(), 1);
     let (
@@ -141,7 +137,7 @@ fun the_same_transcode_again_emits_nothing_and_another_replaces_it() {
     rt::add_transcode(&mut recording, &cap, MASTER, transcode(QUILT));
     assert_eq!(events_by_type<RecordingTranscodeSetEvent<TestTranscoder>>().length(), 1);
     rt::add_transcode(&mut recording, &cap, MASTER, transcode(OTHER_QUILT));
-    assert_eq!(rt::transcode<_, TestTranscoder>(&recording, MASTER).data().blob_id(), OTHER_QUILT);
+    assert_eq!(rt::transcode<TestTranscoder>(&recording, MASTER).data().blob_id(), OTHER_QUILT);
     assert_eq!(events_by_type<RecordingTranscodeSetEvent<TestTranscoder>>().length(), 2);
     finish(recording, cap);
 }
@@ -168,7 +164,7 @@ fun a_transcode_of_another_transcoder_is_not_replaced() {
 fun remove_transcode_returns_it_and_emits_it() {
     let (mut recording, cap) = recording_with_masters(&mut tx_context::dummy());
     rt::add_transcode(&mut recording, &cap, MASTER, transcode(QUILT));
-    let removed = rt::remove_transcode<_, TestTranscoder>(&mut recording, &cap, MASTER);
+    let removed = rt::remove_transcode<TestTranscoder>(&mut recording, &cap, MASTER);
     assert_eq!(removed.data().blob_id(), QUILT);
     assert!(!rt::has_transcode(&recording, MASTER));
     let events = events_by_type<RecordingTranscodeRemovedEvent<TestTranscoder>>();
@@ -185,14 +181,14 @@ fun remove_transcode_returns_it_and_emits_it() {
 #[test, expected_failure(abort_code = rt::ETranscodeNotFound)]
 fun removing_a_missing_transcode_aborts() {
     let (mut recording, cap) = recording_with_masters(&mut tx_context::dummy());
-    let _t = rt::remove_transcode<_, TestTranscoder>(&mut recording, &cap, MASTER);
+    let _t = rt::remove_transcode<TestTranscoder>(&mut recording, &cap, MASTER);
     abort
 }
 
 #[test, expected_failure(abort_code = rt::ETranscodeNotFound)]
 fun reading_a_missing_transcode_aborts() {
     let (recording, _cap) = recording_with_masters(&mut tx_context::dummy());
-    rt::transcode<_, TestTranscoder>(&recording, MASTER);
+    rt::transcode<TestTranscoder>(&recording, MASTER);
     abort
 }
 
@@ -200,6 +196,29 @@ fun reading_a_missing_transcode_aborts() {
 fun reading_as_another_transcoder_aborts() {
     let (mut recording, cap) = recording_with_masters(&mut tx_context::dummy());
     rt::add_transcode(&mut recording, &cap, MASTER, transcode(QUILT));
-    rt::transcode<_, OtherTranscoder>(&recording, MASTER);
+    rt::transcode<OtherTranscoder>(&recording, MASTER);
     abort
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun add_transcode_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = recording_with_masters(ctx);
+    let (other, other_cap) = recording_with_masters(ctx);
+    rt::add_transcode(&mut rec, &other_cap, MASTER, transcode(QUILT));
+    finish(rec, cap);
+    finish(other, other_cap);
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun remove_transcode_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = recording_with_masters(ctx);
+    let (other, other_cap) = recording_with_masters(ctx);
+    rt::add_transcode(&mut rec, &cap, MASTER, transcode(QUILT));
+    let _t = rt::remove_transcode<TestTranscoder>(&mut rec, &other_cap, MASTER);
+    finish(rec, cap);
+    finish(other, other_cap);
 }

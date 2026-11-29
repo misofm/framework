@@ -17,10 +17,8 @@ use sui::{bcs::to_bytes, event::events_by_type, test_scenario};
 const ARTIST: address = @0xA1;
 const MAX_CREDITS: u64 = 50;
 
-public struct TestShare() has drop;
-
-fun new_composition(ctx: &mut TxContext): (Composition<TestShare>, CompositionAdminCap<TestShare>) {
-    composition::new_for_testing<TestShare>(ctx)
+fun new_composition(ctx: &mut TxContext): (Composition, CompositionAdminCap) {
+    composition::new_for_testing(ctx)
 }
 
 fun composer(name: vector<u8>): Credit<CompositionPartyRole> {
@@ -34,8 +32,8 @@ fun long_string(len: u64): String {
 }
 
 fun fill_to_capacity(
-    comp: &mut Composition<TestShare>,
-    cap: &CompositionAdminCap<TestShare>,
+    comp: &mut Composition,
+    cap: &CompositionAdminCap,
     ctx: &mut TxContext,
 ): (Party, PartyAdminCap) {
     let (first, first_cap) = party::new(ctx);
@@ -264,7 +262,7 @@ fun add_credit_against_shared_composition() {
     let (comp, cap) = new_composition(ts.ctx());
     comp.share();
     ts.next_tx(ARTIST);
-    let mut comp = ts.take_shared<Composition<TestShare>>();
+    let mut comp = ts.take_shared<Composition>();
     let (p, pc) = party::new(ts.ctx());
     credits::add_credit(&mut comp, &cap, &p, composer(b"Alice"));
     assert_eq!(credits::credits(&comp).length(), 1);
@@ -318,4 +316,38 @@ fun remove_credit_rejects_uncredited_party() {
     credits::add_credit(&mut comp, &cap, &p, composer(b"Alice"));
     credits::remove_credit(&mut comp, &cap, test_helpers::fake_id(ctx));
     abort
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun add_credit_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut comp, cap) = new_composition(ctx);
+    let (other, other_cap) = new_composition(ctx);
+    let (party, party_cap) = party::new(ctx);
+    credits::add_credit(&mut comp, &other_cap, &party, composer(b"Alice"));
+    destroy(party);
+    destroy(party_cap);
+    destroy(comp);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+}
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun remove_credit_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut comp, cap) = new_composition(ctx);
+    let (other, other_cap) = new_composition(ctx);
+    let (party, party_cap) = party::new(ctx);
+    let party_id = object::id(&party);
+    credits::add_credit(&mut comp, &cap, &party, composer(b"Alice"));
+    credits::remove_credit(&mut comp, &other_cap, party_id);
+    destroy(party);
+    destroy(party_cap);
+    destroy(comp);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
 }

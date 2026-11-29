@@ -17,9 +17,7 @@ use sui::{bcs::to_bytes, event::events_by_type, test_scenario};
 const ARTIST: address = @0xA1;
 const MAX_CREDITS: u64 = 150;
 
-public struct TestShare() has drop;
-
-fun new_recording(ctx: &mut TxContext): (Recording<TestShare>, RecordingAdminCap<TestShare>) {
+fun new_recording(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
     recording::new_for_testing(test_helpers::fake_id(ctx), ctx)
 }
 
@@ -556,4 +554,38 @@ fun add_credit_duplicate_at_capacity_reports_capacity() {
     });
     credits::add_credit(&mut rec, &cap, &first, vocalist(b"First again"));
     abort
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun add_credit_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    let (party, party_cap) = party::new(ctx);
+    credits::add_credit(&mut rec, &other_cap, &party, vocalist(b"Alice"));
+    destroy(party);
+    destroy(party_cap);
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun remove_credit_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    let (party, party_cap) = party::new(ctx);
+    let party_id = object::id(&party);
+    credits::add_credit(&mut rec, &cap, &party, vocalist(b"Alice"));
+    credits::remove_credit(&mut rec, &other_cap, party_id);
+    destroy(party);
+    destroy(party_cap);
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
 }

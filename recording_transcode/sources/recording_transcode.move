@@ -65,15 +65,12 @@ public fun new_preview(start_sample: u64, end_sample: u64, data: WalrusBlob): Re
 
 // === View Functions ===
 
-public fun has_transcode<RecordingShare>(
-    recording: &Recording<RecordingShare>,
-    master_blob_id: u256,
-): bool {
+public fun has_transcode(recording: &Recording, master_blob_id: u256): bool {
     df::exists(recording.uid(), RecordingTranscodeKey(master_blob_id))
 }
 
-public fun transcode<RecordingShare, Transcoder>(
-    recording: &Recording<RecordingShare>,
+public fun transcode<Transcoder>(
+    recording: &Recording,
     master_blob_id: u256,
 ): &RecordingTranscode<Transcoder> {
     assert!(has_transcode(recording, master_blob_id), ETranscodeNotFound);
@@ -102,9 +99,9 @@ public fun preview_data(preview: &RecordingPreview): &WalrusBlob {
 
 // === Admin Functions ===
 
-public fun add_transcode<RecordingShare, Transcoder>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun add_transcode<Transcoder>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     master_blob_id: u256,
     transcode: RecordingTranscode<Transcoder>,
 ) {
@@ -125,9 +122,9 @@ public fun add_transcode<RecordingShare, Transcoder>(
     emit(RecordingTranscodeSetEvent<Transcoder> { recording_id, master_blob_id, data, preview });
 }
 
-public fun remove_transcode<RecordingShare, Transcoder>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
+public fun remove_transcode<Transcoder>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
     master_blob_id: u256,
 ): RecordingTranscode<Transcoder> {
     let recording_id = object::id(recording);

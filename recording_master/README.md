@@ -22,20 +22,20 @@ the master's owner may decrypt it.
 
 ### Writes (cap-gated)
 
-Both take the recording's `&RecordingAdminCap<RecordingShare>`, which the
+Both take the recording's `&RecordingAdminCap`, which the
 share type binds to the recording.
 
 | Function | Description | Aborts |
 |---|---|---|
-| `add_master<RecordingShare, AudioVerifier, Format, Layout>(recording, cap, audio)` | Stores `audio` under its blob ID; emits `RecordingMasterAddedEvent` | `EMasterAlreadyAdded` (1) |
-| `remove_master<RecordingShare, AudioVerifier, Format, Layout>(recording, cap, blob_id): Audio<AudioVerifier, Format, Layout>` | Removes and returns that master; emits `RecordingMasterRemovedEvent` | `EMasterNotFound` (0); `EFieldTypeMismatch` at `sui::dynamic_field` if the master has other types |
+| `add_master<AudioVerifier, Format, Layout>(recording, cap, audio)` | Stores `audio` under its blob ID; emits `RecordingMasterAddedEvent` | `EMasterAlreadyAdded` (1) |
+| `remove_master<AudioVerifier, Format, Layout>(recording, cap, blob_id): Audio<AudioVerifier, Format, Layout>` | Removes and returns that master; emits `RecordingMasterRemovedEvent` | `EMasterNotFound` (0); `EFieldTypeMismatch` at `sui::dynamic_field` if the master has other types |
 
 ### Views
 
 | Function | Returns |
 |---|---|
-| `has_master<RecordingShare>(recording, blob_id)` | `bool`: whether a master of any type is stored under that blob ID |
-| `master<RecordingShare, AudioVerifier, Format, Layout>(recording, blob_id)` | `&Audio<AudioVerifier, Format, Layout>`; aborts `EMasterNotFound` (0) if absent, `EFieldTypeMismatch` at `sui::dynamic_field` if it has other types |
+| `has_master(recording, blob_id)` | `bool`: whether a master of any type is stored under that blob ID |
+| `master<AudioVerifier, Format, Layout>(recording, blob_id)` | `&Audio<AudioVerifier, Format, Layout>`; aborts `EMasterNotFound` (0) if absent, `EFieldTypeMismatch` at `sui::dynamic_field` if it has other types |
 
 ## Events
 

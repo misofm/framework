@@ -22,19 +22,19 @@ there is no such thing as an empty title.
 
 ## API
 
-- `set_title(&mut Composition<CompositionShare>, &CompositionAdminCap<CompositionShare>, String)` aborts
+- `set_title(&mut Composition, &CompositionAdminCap, String)` aborts
   `EEmptyTitle` (1) for an empty string, then `ETitleTooLong` (2) above 300
   bytes, both before the composition's cap-gated `uid_mut` is called. It
   adds or replaces the title and emits one `CompositionTitleSetEvent`.
   Setting the title already attached is a no-op: after the cap check nothing
   is written and nothing is emitted. A title can be set before publication
   (earlier in the creating transaction) and corrected after it.
-- `clear_title(&mut Composition<CompositionShare>, &CompositionAdminCap<CompositionShare>)` authorizes
+- `clear_title(&mut Composition, &CompositionAdminCap)` authorizes
   through `uid_mut` before checking existence. An attached title is removed
   and emits one `CompositionTitleClearedEvent`; an absent one is a silent,
   authorized no-op.
-- `has_title(&Composition<CompositionShare>): bool` is a permissionless presence view.
-- `title(&Composition<CompositionShare>): &String` is a permissionless value view and aborts
+- `has_title(&Composition): bool` is a permissionless presence view.
+- `title(&Composition): &String` is a permissionless value view and aborts
   `ENoTitle` (0) when absent — absence never collapses into an empty string.
 
 The 300-byte bound is on bytes, not characters: a multi-byte title fits fewer
@@ -42,8 +42,8 @@ characters. Guard order: validation that needs only the argument runs before
 the cap is consulted, so an invalid value reports its own code whatever cap
 is supplied; anything that reads stored state runs after `uid_mut`.
 
-Core authorizes by type: the cap's `CompositionShare` must match the
-composition's, so a cap for another composition does not type-check.
+Core authorizes by ID: `uid_mut` checks that the cap's `composition_id` matches
+the composition and aborts `composition::EUnauthorized` otherwise.
 The extension adds no authorization policy of its own.
 
 ## Events

@@ -12,8 +12,6 @@ use sui::{event, test_scenario::{Self as ts, Scenario}};
 
 const CREATOR: address = @0xC0;
 
-public struct TestShare() has drop;
-
 // === Helpers ===
 
 fun create_genre(scenario: &mut Scenario, name: vector<u8>): ID {
@@ -25,7 +23,7 @@ fun create_genre(scenario: &mut Scenario, name: vector<u8>): ID {
     id
 }
 
-fun new_recording(ctx: &mut TxContext): (Recording<TestShare>, RecordingAdminCap<TestShare>) {
+fun new_recording(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
     recording::new_for_testing(object::id_from_address(@0xC0FFEE), ctx)
 }
 
@@ -135,4 +133,43 @@ fun remove_missing_genre_aborts() {
     let (mut recording, cap) = new_recording(scenario.ctx());
     rg::remove_genre(&mut recording, &cap, object::id_from_address(@0xF00D));
     abort
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun add_genre_wrong_cap_aborts() {
+    let mut scenario = ts::begin(CREATOR);
+    g::init_for_testing(scenario.ctx());
+    let genre_id = create_genre(&mut scenario, b"JAZZ");
+    scenario.next_tx(CREATOR);
+    let genre = scenario.take_immutable_by_id<Genre>(genre_id);
+    let (mut rec, cap) = new_recording(scenario.ctx());
+    let (other, other_cap) = new_recording(scenario.ctx());
+    rg::add_genre(&mut rec, &other_cap, &genre);
+    ts::return_immutable(genre);
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun remove_genre_wrong_cap_aborts() {
+    let mut scenario = ts::begin(CREATOR);
+    g::init_for_testing(scenario.ctx());
+    let genre_id = create_genre(&mut scenario, b"JAZZ");
+    scenario.next_tx(CREATOR);
+    let genre = scenario.take_immutable_by_id<Genre>(genre_id);
+    let (mut rec, cap) = new_recording(scenario.ctx());
+    let (other, other_cap) = new_recording(scenario.ctx());
+    rg::add_genre(&mut rec, &cap, &genre);
+    rg::remove_genre(&mut rec, &other_cap, genre_id);
+    ts::return_immutable(genre);
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+    scenario.end();
 }

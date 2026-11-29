@@ -37,17 +37,11 @@ public struct CompositionLyricsClearedEvent has copy, drop {
 
 // === View Functions ===
 
-public fun has_lyrics<CompositionShare>(
-    composition: &Composition<CompositionShare>,
-    language: LanguageCode,
-): bool {
+public fun has_lyrics(composition: &Composition, language: LanguageCode): bool {
     df::exists(composition.uid(), CompositionLyricsKey(language))
 }
 
-public fun lyrics<CompositionShare>(
-    composition: &Composition<CompositionShare>,
-    language: LanguageCode,
-): &vector<u8> {
+public fun lyrics(composition: &Composition, language: LanguageCode): &vector<u8> {
     assert!(has_lyrics(composition, language), ENoLyrics);
     df::borrow(composition.uid(), CompositionLyricsKey(language))
 }
@@ -56,9 +50,9 @@ public fun max_lyrics_length(): u64 { MAX_LYRICS_LENGTH }
 
 // === Admin Functions ===
 
-public fun set_lyrics<CompositionShare>(
-    composition: &mut Composition<CompositionShare>,
-    cap: &CompositionAdminCap<CompositionShare>,
+public fun set_lyrics(
+    composition: &mut Composition,
+    cap: &CompositionAdminCap,
     language: LanguageCode,
     lyrics: vector<u8>,
 ) {
@@ -77,9 +71,9 @@ public fun set_lyrics<CompositionShare>(
     emit(CompositionLyricsSetEvent { composition_id, language: language.code(), lyrics });
 }
 
-public fun clear_lyrics<CompositionShare>(
-    composition: &mut Composition<CompositionShare>,
-    cap: &CompositionAdminCap<CompositionShare>,
+public fun clear_lyrics(
+    composition: &mut Composition,
+    cap: &CompositionAdminCap,
     language: LanguageCode,
 ) {
     let composition_id = object::id(composition);

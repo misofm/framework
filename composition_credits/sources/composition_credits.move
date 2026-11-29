@@ -45,13 +45,11 @@ public struct CompositionCreditRemovedEvent has copy, drop {
 
 // === View Functions ===
 
-public fun has_credits<CompositionShare>(composition: &Composition<CompositionShare>): bool {
+public fun has_credits(composition: &Composition): bool {
     df::exists(composition.uid(), CompositionCreditsKey())
 }
 
-public fun credits<CompositionShare>(
-    composition: &Composition<CompositionShare>,
-): &VecMap<ID, Credit<CompositionPartyRole>> {
+public fun credits(composition: &Composition): &VecMap<ID, Credit<CompositionPartyRole>> {
     assert!(df::exists(composition.uid(), CompositionCreditsKey()), ENoCredits);
     let record: &CompositionCredits = df::borrow(composition.uid(), CompositionCreditsKey());
     &record.credits
@@ -59,9 +57,9 @@ public fun credits<CompositionShare>(
 
 // === Admin Functions ===
 
-public fun add_credit<CompositionShare>(
-    composition: &mut Composition<CompositionShare>,
-    cap: &CompositionAdminCap<CompositionShare>,
+public fun add_credit(
+    composition: &mut Composition,
+    cap: &CompositionAdminCap,
     party: &Party,
     credit: Credit<CompositionPartyRole>,
 ) {
@@ -80,11 +78,7 @@ public fun add_credit<CompositionShare>(
     emit(CompositionCreditAddedEvent { composition_id, party_id, display_name, roles });
 }
 
-public fun remove_credit<CompositionShare>(
-    composition: &mut Composition<CompositionShare>,
-    cap: &CompositionAdminCap<CompositionShare>,
-    party_id: ID,
-) {
+public fun remove_credit(composition: &mut Composition, cap: &CompositionAdminCap, party_id: ID) {
     let composition_id = object::id(composition);
     let uid = composition.uid_mut(cap);
     assert!(df::exists(uid, CompositionCreditsKey()), ENoCredits);

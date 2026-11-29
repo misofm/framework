@@ -13,9 +13,7 @@ use recording_advisory::recording_advisory::{
 use std::unit_test::{assert_eq, destroy};
 use sui::{bcs::to_bytes, event::events_by_type};
 
-public struct TestShare() has drop;
-
-fun new_recording(ctx: &mut TxContext): (Recording<TestShare>, RecordingAdminCap<TestShare>) {
+fun new_recording(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
     recording::new_for_testing(object::id_from_address(@0xC0FFEE), ctx)
 }
 
@@ -200,4 +198,31 @@ fun advisory_aborts_after_clear() {
     let _ = adv::advisory(&rec);
     destroy(rec);
     destroy(cap);
+}
+
+// === Authorization ===
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun set_advisory_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    adv::set_advisory(&mut rec, &other_cap, adv::explicit());
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun clear_advisory_wrong_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = new_recording(ctx);
+    let (other, other_cap) = new_recording(ctx);
+    adv::set_advisory(&mut rec, &cap, adv::explicit());
+    adv::clear_advisory(&mut rec, &other_cap);
+    destroy(rec);
+    destroy(cap);
+    destroy(other);
+    destroy(other_cap);
 }

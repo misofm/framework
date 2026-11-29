@@ -39,20 +39,20 @@ One transcode serves every release that contains the recording.
 
 ### Writes (cap-gated)
 
-Both take the recording's `&RecordingAdminCap<RecordingShare>`, which the
-share type binds to the recording, so a wrong cap does not type-check.
+Both take the recording's ID-bound `&RecordingAdminCap`; `uid_mut` checks
+that the cap matches the recording and aborts `recording::EUnauthorized` otherwise.
 
 | Function | Description | Aborts |
 |---|---|---|
-| `add_transcode<RecordingShare, Transcoder>(recording, cap, master_blob_id, transcode)` | Stores or replaces the master's transcode; emits `RecordingTranscodeSetEvent<Transcoder>`. An equal one: no-op | `EMasterNotFound` (1); `ETranscodeOfAnotherType` (5) when the master's transcode is another transcoder's |
-| `remove_transcode<RecordingShare, Transcoder>(recording, cap, master_blob_id): RecordingTranscode<Transcoder>` | Removes and returns it; emits `RecordingTranscodeRemovedEvent<Transcoder>` | `ETranscodeNotFound` (0); `EFieldTypeMismatch` at `sui::dynamic_field` for another transcoder |
+| `add_transcode<Transcoder>(recording, cap, master_blob_id, transcode)` | Stores or replaces the master's transcode; emits `RecordingTranscodeSetEvent<Transcoder>`. An equal one: no-op | `EMasterNotFound` (1); `ETranscodeOfAnotherType` (5) when the master's transcode is another transcoder's |
+| `remove_transcode<Transcoder>(recording, cap, master_blob_id): RecordingTranscode<Transcoder>` | Removes and returns it; emits `RecordingTranscodeRemovedEvent<Transcoder>` | `ETranscodeNotFound` (0); `EFieldTypeMismatch` at `sui::dynamic_field` for another transcoder |
 
 ### Views
 
 | Function | Returns |
 |---|---|
-| `has_transcode<RecordingShare>(recording, master_blob_id)` | `bool`, whatever its transcoder |
-| `transcode<RecordingShare, Transcoder>(recording, master_blob_id)` | `&RecordingTranscode<Transcoder>`; aborts `ETranscodeNotFound` (0) if absent, `EFieldTypeMismatch` at `sui::dynamic_field` for another transcoder |
+| `has_transcode(recording, master_blob_id)` | `bool`, whatever its transcoder |
+| `transcode<Transcoder>(recording, master_blob_id)` | `&RecordingTranscode<Transcoder>`; aborts `ETranscodeNotFound` (0) if absent, `EFieldTypeMismatch` at `sui::dynamic_field` for another transcoder |
 | `data(transcode)`, `preview(transcode)` | `&WalrusBlob`, `&RecordingPreview` |
 | `start_sample(preview)`, `end_sample(preview)`, `preview_data(preview)` | `u64`, `u64`, `&WalrusBlob` |
 
