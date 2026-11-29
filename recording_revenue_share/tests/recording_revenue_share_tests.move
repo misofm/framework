@@ -5,6 +5,7 @@
 module recording_revenue_share::recording_revenue_share_tests;
 
 use bps::bps;
+use composition_share::composition_share;
 use miso_music::{
     composition::{Self, Composition, CompositionAdminCap},
     recording::{Self, Recording, RecordingAdminCap}
@@ -14,12 +15,13 @@ use recording_revenue_share::recording_revenue_share::{
     RecordingRevenueShare,
     RecordingRevenueShareTerms,
 };
+use recording_share::recording_share;
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool}, royalty_pool_stake::{Self, RoyaltyPoolStake}};
+use share::share::{Self, Issuance};
 use std::unit_test::{assert_eq, destroy};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
     balance,
-    coin_registry::{Self, CoinRegistry, Currency},
     derived_object,
     event::events_by_type,
     test_scenario::{Self, Scenario}
@@ -30,17 +32,14 @@ const ARTIST: address = @0xA1;
 const STRANGER: address = @0x5;
 const SUPPLY: u64 = 100_000_000_000_000;
 
-public struct C1() has drop;
-public struct C2() has drop;
-public struct R1 has key { id: UID }
-public struct R2 has key { id: UID }
-public struct R3 has key { id: UID }
 public struct USD() has drop;
 public struct EUR() has drop;
 
 // === Helpers ===
 
-fun id_of(addr: address): ID { object::id_from_address(addr) }
+fun id_of(addr: address): ID {
+    object::id_from_address(addr)
+}
 
 fun terms_id(composition_id: ID): ID {
     id_of(recording_revenue_share::derive_terms_address_for_testing(composition_id))
@@ -54,56 +53,36 @@ fun pool_id<Currency>(work_id: ID): ID {
     id_of(royalty_pool::derive_address_for_testing<Currency>(work_id))
 }
 
-fun cut_for(rate_bps: u16): u64 { SUPPLY / 10_000 * (rate_bps as u64) }
+fun issuance_id_of(work_id: ID): ID {
+    id_of(share::derive_address(work_id))
+}
+
+fun cut_for(rate_bps: u16): u64 {
+    SUPPLY / 10_000 * (rate_bps as u64)
+}
 
 fun begin(): Scenario {
     let mut ts = test_scenario::begin(@0x0);
     accumulator::create_for_testing(ts.ctx());
-    let mut registry = coin_registry::create_coin_data_registry_for_testing(ts.ctx());
-    share_currency!<R1>(&mut registry, SUPPLY, ts.ctx());
-    share_currency!<R2>(&mut registry, SUPPLY, ts.ctx());
-    destroy(registry);
     ts
 }
 
-macro fun share_currency<$RecordingShare: key>(
-    $registry: &mut CoinRegistry,
-    $supply: u64,
-    $ctx: &mut TxContext,
-) {
-    let ctx = $ctx;
-    let (mut initializer, mut treasury_cap) = coin_registry::new_currency<$RecordingShare>(
-        $registry,
-        6,
-        b"RSHARE".to_string(),
-        b"Recording Share".to_string(),
-        b"".to_string(),
-        b"".to_string(),
-        ctx,
-    );
-    treasury_cap.mint_balance($supply).destroy_for_testing();
-    initializer.make_supply_fixed(treasury_cap);
-    destroy(initializer.finalize(ctx));
-}
-
-fun sweep_with_composition<RecordingShare, CompositionShare, Currency>(
+fun sweep_with_composition<Currency>(
     ts: &Scenario,
-    revenue_share: &mut RecordingRevenueShare<RecordingShare, CompositionShare>,
-    recording_pool: &mut RoyaltyPool<RecordingShare, Currency>,
+    revenue_share: &mut RecordingRevenueShare,
+    recording_pool: &mut RoyaltyPool<Currency>,
     root: &AccumulatorRoot,
 ): u64 {
-    let composition = ts.take_shared_by_id<
-        Composition<CompositionShare>,
-    >(revenue_share.composition_id());
+    let composition = ts.take_shared_by_id<Composition>(revenue_share.composition_id());
     let value = revenue_share.sweep(&composition, recording_pool, root);
     test_scenario::return_shared(composition);
     value
 }
 
-fun swept<RecordingShare, CompositionShare, Currency>(
+fun swept<Currency>(
     ts: &mut Scenario,
-    revenue_share: &mut RecordingRevenueShare<RecordingShare, CompositionShare>,
-    pool: &mut RoyaltyPool<RecordingShare, Currency>,
+    revenue_share: &mut RecordingRevenueShare,
+    pool: &mut RoyaltyPool<Currency>,
 ): u64 {
     let root = ts.take_shared<AccumulatorRoot>();
     let value = sweep_with_composition(ts, revenue_share, pool, &root);
@@ -111,50 +90,44 @@ fun swept<RecordingShare, CompositionShare, Currency>(
     value
 }
 
-fun compose<CompositionShare>(ts: &mut Scenario, rate_bps: u16): (ID, ID) {
+fun compose(ts: &mut Scenario, rate_bps: u16): (ID, ID) {
     ts.next_tx(COMPOSER);
-    let (mut composition, cap) = composition::new_for_testing<CompositionShare>(ts.ctx());
+    let (mut composition, cap) = composition::new_for_testing(ts.ctx());
+    let (issuance, shares) = composition_share::issue(&mut composition, &cap);
     recording_revenue_share::new_terms(&mut composition, &cap, bps::new(rate_bps)).share();
-    royalty_pool::new_for_composition<CompositionShare, USD>(&mut composition, &cap).share();
+    royalty_pool::new_for_composition<USD>(&mut composition, &cap, &issuance).share();
     let composition_id = object::id(&composition);
     assert_eq!(
         recording_revenue_share::derive_terms_address(&composition),
         terms_id(composition_id).to_address(),
     );
     let cap_id = object::id(&cap);
+    issuance.freeze();
+    destroy(shares);
     composition.share();
     transfer::public_transfer(cap, COMPOSER);
     (composition_id, cap_id)
 }
 
-fun record_and_share<RecordingShare, CompositionShare>(
-    ts: &mut Scenario,
-    composition_id: ID,
-    rate_bps: u16,
-): (ID, ID, ID) {
+fun record_and_share(ts: &mut Scenario, composition_id: ID, rate_bps: u16): (ID, ID, ID) {
     ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<CompositionShare>>(
-        terms_id(composition_id),
-    );
-    let composition_pool = ts.take_shared_by_id<RoyaltyPool<CompositionShare, USD>>(
-        pool_id<USD>(composition_id),
-    );
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let composition_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(composition_id));
     let root = ts.take_shared<AccumulatorRoot>();
-    let currency = ts.take_shared<Currency<RecordingShare>>();
-    let (mut recording, cap) = recording::new_for_testing<RecordingShare>(composition_id, ts.ctx());
+    let (mut recording, cap) = recording::new_for_testing(composition_id, ts.ctx());
     let recording_id = object::id(&recording);
-    let cut = balance::create_for_testing<RecordingShare>(cut_for(rate_bps));
+    let (issuance, mut all_shares) = recording_share::issue(&mut recording, &cap);
+    let cut = all_shares.split(cut_for(rate_bps));
     let rate = terms.rate();
-    let mut revenue_share = terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx());
-    let mut pool = royalty_pool::new_for_recording<RecordingShare, USD>(&mut recording, &cap);
-    if (revenue_share.stake().is_some())
-        revenue_share.register(&mut pool, &composition_pool, &root);
-    let shares = balance::create_for_testing<RecordingShare>(SUPPLY - cut_for(rate_bps));
-    let mut artist_stake = royalty_pool_stake::new(shares, ts.ctx());
+    let mut revenue_share = terms.new(&mut recording, &cap, &issuance, cut, rate, ts.ctx());
+    let mut pool = royalty_pool::new_for_recording<USD>(&mut recording, &cap, &issuance);
+    revenue_share.register(&mut pool, &composition_pool, &root);
+    let mut artist_stake = royalty_pool_stake::new(all_shares, ts.ctx());
     pool.register_stake(&mut artist_stake, &root);
     assert_eq!(pool.staked_shares(), SUPPLY);
     pool.share();
     revenue_share.share();
+    issuance.freeze();
     assert!(recording_revenue_share::has_revenue_share(&recording));
     assert_eq!(
         recording_revenue_share::derive_address(&recording),
@@ -165,31 +138,30 @@ fun record_and_share<RecordingShare, CompositionShare>(
     recording.share();
     transfer::public_transfer(cap, ARTIST);
     transfer::public_transfer(artist_stake, ARTIST);
-    test_scenario::return_shared(currency);
     test_scenario::return_shared(root);
     test_scenario::return_shared(composition_pool);
     test_scenario::return_shared(terms);
     (recording_id, cap_id, artist_stake_id)
 }
 
-fun open_pool<RecordingShare, Currency>(ts: &mut Scenario, recording_id: ID, cap_id: ID) {
+fun open_pool<Currency>(ts: &mut Scenario, recording_id: ID, cap_id: ID) {
     ts.next_tx(ARTIST);
-    let mut recording = ts.take_shared_by_id<Recording<RecordingShare>>(recording_id);
-    let cap = ts.take_from_sender_by_id<RecordingAdminCap<RecordingShare>>(cap_id);
-    royalty_pool::new_for_recording<RecordingShare, Currency>(&mut recording, &cap).share();
+    let mut recording = ts.take_shared_by_id<Recording>(recording_id);
+    let cap = ts.take_from_sender_by_id<RecordingAdminCap>(cap_id);
+    let issuance = ts.take_immutable_by_id<Issuance>(issuance_id_of(recording_id));
+    royalty_pool::new_for_recording<Currency>(&mut recording, &cap, &issuance).share();
+    test_scenario::return_immutable(issuance);
     test_scenario::return_shared(recording);
     ts.return_to_sender(cap);
 }
 
-fun open_composition_pool<CompositionShare, Currency>(
-    ts: &mut Scenario,
-    composition_id: ID,
-    cap_id: ID,
-) {
+fun open_composition_pool<Currency>(ts: &mut Scenario, composition_id: ID, cap_id: ID) {
     ts.next_tx(COMPOSER);
-    let mut composition = ts.take_shared_by_id<Composition<CompositionShare>>(composition_id);
-    let cap = ts.take_from_sender_by_id<CompositionAdminCap<CompositionShare>>(cap_id);
-    royalty_pool::new_for_composition<CompositionShare, Currency>(&mut composition, &cap).share();
+    let mut composition = ts.take_shared_by_id<Composition>(composition_id);
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(cap_id);
+    let issuance = ts.take_immutable_by_id<Issuance>(issuance_id_of(composition_id));
+    royalty_pool::new_for_composition<Currency>(&mut composition, &cap, &issuance).share();
+    test_scenario::return_immutable(issuance);
     test_scenario::return_shared(composition);
     ts.return_to_sender(cap);
 }
@@ -199,7 +171,7 @@ fun open_composition_pool<CompositionShare, Currency>(
 #[test]
 fun recording_with_a_revenue_share_pays_the_composition_its_cut() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
+    let (composition_id, _) = compose(&mut ts, 2_000);
     let created = events_by_type<recording_revenue_share::RecordingRevenueShareTermsCreatedEvent>();
     assert_eq!(created.length(), 1);
     let (
@@ -216,11 +188,7 @@ fun recording_with_a_revenue_share_pays_the_composition_its_cut() {
         events_by_type<recording_revenue_share::RecordingRevenueShareTermsRateSetEvent>().length(),
         0,
     );
-    let (recording_id, _, artist_stake_id) = record_and_share<R1, C1>(
-        &mut ts,
-        composition_id,
-        2_000,
-    );
+    let (recording_id, _, artist_stake_id) = record_and_share(&mut ts, composition_id, 2_000);
     let created = events_by_type<recording_revenue_share::RecordingRevenueShareCreatedEvent>();
     assert_eq!(created.length(), 1);
     let (
@@ -237,18 +205,16 @@ fun recording_with_a_revenue_share_pays_the_composition_its_cut() {
     assert_eq!(created_rate_bps, 2_000);
     assert_eq!(created_shares, SUPPLY / 5);
     ts.next_tx(STRANGER);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
-    let composition = ts.take_shared_by_id<Composition<C1>>(composition_id);
+    let composition = ts.take_shared_by_id<Composition>(composition_id);
     let root = ts.take_shared<AccumulatorRoot>();
     assert_eq!(revenue_share.recording_id(), recording_id);
     assert_eq!(revenue_share.composition_id(), composition_id);
     assert_eq!(revenue_share.stake().borrow().value(), SUPPLY / 5);
-    assert_eq!(created_stake_id, option::some(object::id(revenue_share.stake().borrow())));
-    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<R1, USD>>(
-        pool_id<USD>(recording_id),
-    );
+    assert_eq!(created_stake_id, object::id(revenue_share.stake().borrow()));
+    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(recording_id));
     recording_pool.deposit(balance::create_for_testing<USD>(1_000));
     assert_eq!(recording_pool.pending_royalties(revenue_share.stake().borrow()), 200);
     assert_eq!(revenue_share.sweep(&composition, &mut recording_pool, &root), 200);
@@ -268,7 +234,7 @@ fun recording_with_a_revenue_share_pays_the_composition_its_cut() {
     test_scenario::return_shared(revenue_share);
     test_scenario::return_shared(composition);
     ts.next_tx(ARTIST);
-    let mut artist_stake = ts.take_from_sender_by_id<RoyaltyPoolStake<R1>>(artist_stake_id);
+    let mut artist_stake = ts.take_from_sender_by_id<RoyaltyPoolStake>(artist_stake_id);
     assert_eq!(recording_pool.claim_royalties(&mut artist_stake).destroy_for_testing(), 800);
     ts.return_to_sender(artist_stake);
     test_scenario::return_shared(recording_pool);
@@ -279,14 +245,14 @@ fun recording_with_a_revenue_share_pays_the_composition_its_cut() {
 #[test]
 fun rate_above_a_quarter_applies_in_full() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 9_000);
-    let (recording_id, _, _) = record_and_share<R1, C1>(&mut ts, composition_id, 9_000);
+    let (composition_id, _) = compose(&mut ts, 9_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 9_000);
     ts.next_tx(STRANGER);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
     assert_eq!(revenue_share.stake().borrow().value(), SUPPLY / 10 * 9);
-    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<R1, USD>>(pool_id<USD>(recording_id));
+    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(recording_id));
     recording_pool.deposit(balance::create_for_testing<USD>(1_000));
     assert_eq!(swept(&mut ts, &mut revenue_share, &mut recording_pool), 900);
     test_scenario::return_shared(recording_pool);
@@ -297,26 +263,25 @@ fun rate_above_a_quarter_applies_in_full() {
 #[test]
 fun full_rate_pays_everything_to_the_composition() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 10_000);
+    let (composition_id, _) = compose(&mut ts, 10_000);
     ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let composition_pool = ts.take_shared_by_id<RoyaltyPool<C1, USD>>(pool_id<USD>(composition_id));
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let composition_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(composition_id));
     let root = ts.take_shared<AccumulatorRoot>();
-    let currency = ts.take_shared<Currency<R1>>();
-    let (mut recording, cap) = recording::new_for_testing<R1>(composition_id, ts.ctx());
-    let cut = balance::create_for_testing<R1>(SUPPLY);
+    let (mut recording, cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance, cut) = recording_share::issue(&mut recording, &cap);
     let rate = terms.rate();
-    let mut revenue_share = terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx());
-    let mut pool = royalty_pool::new_for_recording<R1, USD>(&mut recording, &cap);
+    let mut revenue_share = terms.new(&mut recording, &cap, &issuance, cut, rate, ts.ctx());
+    let mut pool = royalty_pool::new_for_recording<USD>(&mut recording, &cap, &issuance);
     revenue_share.register(&mut pool, &composition_pool, &root);
     assert_eq!(pool.staked_shares(), SUPPLY);
     pool.deposit(balance::create_for_testing<USD>(1_000));
     assert_eq!(sweep_with_composition(&ts, &mut revenue_share, &mut pool, &root), 1_000);
     pool.share();
     revenue_share.share();
+    issuance.freeze();
     recording.share();
     destroy(cap);
-    test_scenario::return_shared(currency);
     test_scenario::return_shared(root);
     test_scenario::return_shared(composition_pool);
     test_scenario::return_shared(terms);
@@ -326,16 +291,16 @@ fun full_rate_pays_everything_to_the_composition() {
 #[test, expected_failure(abort_code = recording_revenue_share::ENoStake)]
 fun register_after_the_stake_is_withdrawn_aborts() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 1_000);
-    let (recording_id, _, _) = record_and_share<R1, C1>(&mut ts, composition_id, 1_000);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 1_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 1_000);
     ts.next_tx(COMPOSER);
-    let cap = ts.take_from_sender_by_id<CompositionAdminCap<C1>>(composer_cap_id);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(composer_cap_id);
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
     destroy(revenue_share.withdraw(&cap));
-    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<R1, USD>>(pool_id<USD>(recording_id));
-    let composition_pool = ts.take_shared_by_id<RoyaltyPool<C1, USD>>(pool_id<USD>(composition_id));
+    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(recording_id));
+    let composition_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(composition_id));
     let root = ts.take_shared<AccumulatorRoot>();
     revenue_share.register(&mut recording_pool, &composition_pool, &root);
     abort
@@ -344,18 +309,18 @@ fun register_after_the_stake_is_withdrawn_aborts() {
 #[test, expected_failure(abort_code = recording_revenue_share::EZeroRate)]
 fun terms_at_a_zero_rate_abort() {
     let mut ts = begin();
-    compose<C1>(&mut ts, 0);
+    compose(&mut ts, 0);
     abort
 }
 
 #[test]
 fun rate_changes_apply_only_to_future_revenue_shares() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 2_000);
-    let (first_id, _, _) = record_and_share<R1, C1>(&mut ts, composition_id, 2_000);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_000);
+    let (first_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
     ts.next_tx(COMPOSER);
-    let cap = ts.take_from_sender_by_id<CompositionAdminCap<C1>>(composer_cap_id);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(composer_cap_id);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
     terms.set_rate(&cap, bps::new(1_000));
     assert_eq!(terms.rate().value(), 1_000);
     terms.set_rate(&cap, bps::new(1_000));
@@ -371,10 +336,10 @@ fun rate_changes_apply_only_to_future_revenue_shares() {
     assert_eq!(set_rate_bps, 1_000);
     test_scenario::return_shared(terms);
     ts.return_to_sender(cap);
-    let (second_id, _, _) = record_and_share<R2, C1>(&mut ts, composition_id, 1_000);
+    let (second_id, _, _) = record_and_share(&mut ts, composition_id, 1_000);
     ts.next_tx(STRANGER);
-    let first = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(revenue_share_id(first_id));
-    let second = ts.take_shared_by_id<RecordingRevenueShare<R2, C1>>(revenue_share_id(second_id));
+    let first = ts.take_shared_by_id<RecordingRevenueShare>(revenue_share_id(first_id));
+    let second = ts.take_shared_by_id<RecordingRevenueShare>(revenue_share_id(second_id));
     assert_eq!(first.stake().borrow().value(), SUPPLY / 5);
     assert_eq!(second.stake().borrow().value(), SUPPLY / 10);
     test_scenario::return_shared(first);
@@ -385,15 +350,15 @@ fun rate_changes_apply_only_to_future_revenue_shares() {
 #[test]
 fun withdrawn_stake_migrates_with_its_royalties() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 2_500);
-    let (recording_id, _, _) = record_and_share<R1, C1>(&mut ts, composition_id, 2_500);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_500);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_500);
     ts.next_tx(COMPOSER);
-    let cap = ts.take_from_sender_by_id<CompositionAdminCap<C1>>(composer_cap_id);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(composer_cap_id);
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
-    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<R1, USD>>(pool_id<USD>(recording_id));
-    let composition_pool = ts.take_shared_by_id<RoyaltyPool<C1, USD>>(pool_id<USD>(composition_id));
+    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(recording_id));
+    let composition_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(composition_id));
     let root = ts.take_shared<AccumulatorRoot>();
     recording_pool.deposit(balance::create_for_testing<USD>(1_000));
     let mut stake = revenue_share.withdraw(&cap);
@@ -412,19 +377,18 @@ fun withdrawn_stake_migrates_with_its_royalties() {
     assert_eq!(withdrawn_composition_id, composition_id);
     assert_eq!(withdrawn_stake_id, object::id(&stake));
     assert!(revenue_share.stake().is_none());
-    assert_eq!(
-        sweep_with_composition(&ts, &mut revenue_share, &mut recording_pool, &root),
-        0,
-    );
+    assert_eq!(sweep_with_composition(&ts, &mut revenue_share, &mut recording_pool, &root), 0);
     assert_eq!(recording_pool.staked_shares(), SUPPLY);
-    let terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
+    let terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
     assert!(terms.has_recording(recording_id));
     test_scenario::return_shared(terms);
     let royalties = recording_pool.unregister_stake(&mut stake, &root);
     assert_eq!(royalties.destroy_for_testing(), 250);
     assert_eq!(recording_pool.staked_shares(), SUPPLY / 4 * 3);
-    assert_eq!(stake.destroy().destroy_for_testing(), SUPPLY / 4);
-    let recording = ts.take_shared_by_id<Recording<R1>>(recording_id);
+    let recovered = stake.destroy();
+    assert_eq!(recovered.value(), SUPPLY / 4);
+    destroy(recovered);
+    let recording = ts.take_shared_by_id<Recording>(recording_id);
     assert!(recording_revenue_share::has_revenue_share(&recording));
     test_scenario::return_shared(recording);
     test_scenario::return_shared(root);
@@ -438,29 +402,25 @@ fun withdrawn_stake_migrates_with_its_royalties() {
 #[test]
 fun register_adds_the_stake_to_a_later_currency_pool() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, recording_cap_id, _) = record_and_share<R1, C1>(
-        &mut ts,
-        composition_id,
-        2_000,
-    );
-    open_composition_pool<C1, EUR>(&mut ts, composition_id, composer_cap_id);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_000);
+    let (recording_id, recording_cap_id, _) = record_and_share(&mut ts, composition_id, 2_000);
+    open_composition_pool<EUR>(&mut ts, composition_id, composer_cap_id);
     ts.next_tx(ARTIST);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
-    let mut recording = ts.take_shared_by_id<Recording<R1>>(recording_id);
-    let cap = ts.take_from_sender_by_id<RecordingAdminCap<R1>>(recording_cap_id);
-    let composition_eur_pool = ts.take_shared_by_id<RoyaltyPool<C1, EUR>>(
-        pool_id<EUR>(composition_id),
-    );
+    let mut recording = ts.take_shared_by_id<Recording>(recording_id);
+    let cap = ts.take_from_sender_by_id<RecordingAdminCap>(recording_cap_id);
+    let issuance = ts.take_immutable_by_id<Issuance>(issuance_id_of(recording_id));
+    let composition_eur_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(composition_id));
     let root = ts.take_shared<AccumulatorRoot>();
-    let mut eur_pool = royalty_pool::new_for_recording<R1, EUR>(&mut recording, &cap);
+    let mut eur_pool = royalty_pool::new_for_recording<EUR>(&mut recording, &cap, &issuance);
     revenue_share.register(&mut eur_pool, &composition_eur_pool, &root);
     assert_eq!(eur_pool.staked_shares(), SUPPLY / 5);
     eur_pool.deposit(balance::create_for_testing<EUR>(10));
     assert_eq!(sweep_with_composition(&ts, &mut revenue_share, &mut eur_pool, &root), 10);
     eur_pool.share();
+    test_scenario::return_immutable(issuance);
     test_scenario::return_shared(composition_eur_pool);
     test_scenario::return_shared(root);
     test_scenario::return_shared(revenue_share);
@@ -472,22 +432,16 @@ fun register_adds_the_stake_to_a_later_currency_pool() {
 #[test, expected_failure(abort_code = royalty_pool::EStakeAlreadyRegistered)]
 fun anyone_registers_the_stake_once() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, recording_cap_id, _) = record_and_share<R1, C1>(
-        &mut ts,
-        composition_id,
-        2_000,
-    );
-    open_pool<R1, EUR>(&mut ts, recording_id, recording_cap_id);
-    open_composition_pool<C1, EUR>(&mut ts, composition_id, composer_cap_id);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_000);
+    let (recording_id, recording_cap_id, _) = record_and_share(&mut ts, composition_id, 2_000);
+    open_pool<EUR>(&mut ts, recording_id, recording_cap_id);
+    open_composition_pool<EUR>(&mut ts, composition_id, composer_cap_id);
     ts.next_tx(STRANGER);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
-    let mut eur_pool = ts.take_shared_by_id<RoyaltyPool<R1, EUR>>(pool_id<EUR>(recording_id));
-    let composition_eur_pool = ts.take_shared_by_id<RoyaltyPool<C1, EUR>>(
-        pool_id<EUR>(composition_id),
-    );
+    let mut eur_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(recording_id));
+    let composition_eur_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(composition_id));
     assert_eq!(eur_pool.staked_shares(), 0);
     let root = ts.take_shared<AccumulatorRoot>();
     revenue_share.register(&mut eur_pool, &composition_eur_pool, &root);
@@ -499,18 +453,14 @@ fun anyone_registers_the_stake_once() {
 #[test]
 fun sweep_returns_zero_in_an_unregistered_currency() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, recording_cap_id, _) = record_and_share<R1, C1>(
-        &mut ts,
-        composition_id,
-        2_000,
-    );
-    open_pool<R1, EUR>(&mut ts, recording_id, recording_cap_id);
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (recording_id, recording_cap_id, _) = record_and_share(&mut ts, composition_id, 2_000);
+    open_pool<EUR>(&mut ts, recording_id, recording_cap_id);
     ts.next_tx(STRANGER);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
-    let mut eur_pool = ts.take_shared_by_id<RoyaltyPool<R1, EUR>>(pool_id<EUR>(recording_id));
+    let mut eur_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(recording_id));
     assert_eq!(swept(&mut ts, &mut revenue_share, &mut eur_pool), 0);
     assert!(
         events_by_type<recording_revenue_share::RecordingRevenueShareSweptEvent<EUR>>().is_empty(),
@@ -523,16 +473,14 @@ fun sweep_returns_zero_in_an_unregistered_currency() {
 #[test, expected_failure(abort_code = recording_revenue_share::EWrongComposition)]
 fun sweep_rejects_another_composition() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, _, _) = record_and_share<R1, C1>(&mut ts, composition_id, 2_000);
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
     ts.next_tx(STRANGER);
-    let (other_composition, _other_cap) = composition::new_for_testing<C1>(ts.ctx());
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let (other_composition, _other_cap) = composition::new_for_testing(ts.ctx());
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
-    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<R1, USD>>(
-        pool_id<USD>(recording_id),
-    );
+    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(recording_id));
     let root = ts.take_shared<AccumulatorRoot>();
     revenue_share.sweep(&other_composition, &mut recording_pool, &root);
     abort
@@ -541,17 +489,15 @@ fun sweep_rejects_another_composition() {
 #[test]
 fun sweep_after_sweep_pays_only_the_new_cut() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, _, _) = record_and_share<R1, C1>(&mut ts, composition_id, 2_000);
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
     ts.next_tx(STRANGER);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
-    let composition = ts.take_shared_by_id<Composition<C1>>(composition_id);
+    let composition = ts.take_shared_by_id<Composition>(composition_id);
     let root = ts.take_shared<AccumulatorRoot>();
-    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<R1, USD>>(
-        pool_id<USD>(recording_id),
-    );
+    let mut recording_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(recording_id));
     recording_pool.deposit(balance::create_for_testing<USD>(1_000));
     assert_eq!(revenue_share.sweep(&composition, &mut recording_pool, &root), 200);
     recording_pool.deposit(balance::create_for_testing<USD>(500));
@@ -565,74 +511,12 @@ fun sweep_after_sweep_pays_only_the_new_cut() {
 }
 
 #[test]
-fun new_floors_an_indivisible_supply() {
-    let mut ts = begin();
-    let mut registry = coin_registry::create_coin_data_registry_for_testing(ts.ctx());
-    share_currency!<R3>(&mut registry, 10_001, ts.ctx());
-    destroy(registry);
-    let (composition_id, _) = compose<C1>(&mut ts, 1);
-    ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let currency = ts.take_shared<Currency<R3>>();
-    let (mut recording, cap) = recording::new_for_testing<R3>(composition_id, ts.ctx());
-    let cut = balance::create_for_testing<R3>(1);
-    let rate = terms.rate();
-    let revenue_share = terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx());
-    assert_eq!(revenue_share.stake().borrow().value(), 1);
-    revenue_share.share();
-    recording.share();
-    destroy(cap);
-    test_scenario::return_shared(currency);
-    test_scenario::return_shared(terms);
-    ts.end();
-}
-
-#[test]
-fun new_with_a_zero_cut_at_a_nonzero_rate_has_no_stake() {
-    let mut ts = begin();
-    let mut registry = coin_registry::create_coin_data_registry_for_testing(ts.ctx());
-    share_currency!<R3>(&mut registry, 9_999, ts.ctx());
-    destroy(registry);
-    let (composition_id, _) = compose<C1>(&mut ts, 1);
-    ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let currency = ts.take_shared<Currency<R3>>();
-    let (mut recording, cap) = recording::new_for_testing<R3>(composition_id, ts.ctx());
-    let cut = balance::zero<R3>();
-    let rate = terms.rate();
-    let revenue_share = terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx());
-    assert!(revenue_share.stake().is_none());
-    let created = events_by_type<recording_revenue_share::RecordingRevenueShareCreatedEvent>();
-    assert_eq!(created.length(), 1);
-    let (
-        event_revenue_share_id,
-        _,
-        _,
-        rate_bps,
-        shares,
-        stake_id,
-    ) = recording_revenue_share::recording_revenue_share_created_fields_for_testing(
-        &created[0],
-    );
-    assert_eq!(event_revenue_share_id, object::id(&revenue_share));
-    assert_eq!(rate_bps, 1);
-    assert_eq!(shares, 0);
-    assert!(stake_id.is_none());
-    revenue_share.share();
-    recording.share();
-    destroy(cap);
-    test_scenario::return_shared(currency);
-    test_scenario::return_shared(terms);
-    ts.end();
-}
-
-#[test]
 fun set_rate_accepts_the_cap() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 2_000);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_000);
     ts.next_tx(COMPOSER);
-    let cap = ts.take_from_sender_by_id<CompositionAdminCap<C1>>(composer_cap_id);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(composer_cap_id);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
     terms.set_rate(&cap, bps::new(10_000));
     assert_eq!(terms.rate().value(), 10_000);
     terms.set_rate(&cap, bps::new(1));
@@ -659,10 +543,10 @@ fun set_rate_accepts_the_cap() {
 #[test, expected_failure(abort_code = recording_revenue_share::EZeroRate)]
 fun set_rate_to_zero_aborts() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 2_000);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_000);
     ts.next_tx(COMPOSER);
-    let cap = ts.take_from_sender_by_id<CompositionAdminCap<C1>>(composer_cap_id);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(composer_cap_id);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
     terms.set_rate(&cap, bps::new(0));
     abort
 }
@@ -672,22 +556,27 @@ fun one_owner_shares_a_recording_in_a_single_transaction() {
     let mut ts = begin();
     ts.next_tx(ARTIST);
     let root = ts.take_shared<AccumulatorRoot>();
-    let currency = ts.take_shared<Currency<R1>>();
-    let (mut composition, composition_cap) = composition::new_for_testing<C1>(ts.ctx());
+    let (mut composition, composition_cap) = composition::new_for_testing(ts.ctx());
+    let (comp_issuance, comp_shares) = composition_share::issue(
+        &mut composition,
+        &composition_cap,
+    );
     let mut terms = recording_revenue_share::new_terms(
         &mut composition,
         &composition_cap,
         bps::new(2_000),
     );
-    let composition_pool = royalty_pool::new_for_composition<C1, USD>(
+    let composition_pool = royalty_pool::new_for_composition<USD>(
         &mut composition,
         &composition_cap,
+        &comp_issuance,
     );
-    let (mut recording, cap) = recording::new_for_testing<R1>(object::id(&composition), ts.ctx());
-    let cut = balance::create_for_testing<R1>(SUPPLY / 5);
+    let (mut recording, cap) = recording::new_for_testing(object::id(&composition), ts.ctx());
+    let (rec_issuance, mut rec_shares) = recording_share::issue(&mut recording, &cap);
+    let cut = rec_shares.split(SUPPLY / 5);
     let rate = terms.rate();
-    let mut revenue_share = terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx());
-    let mut pool = royalty_pool::new_for_recording<R1, USD>(&mut recording, &cap);
+    let mut revenue_share = terms.new(&mut recording, &cap, &rec_issuance, cut, rate, ts.ctx());
+    let mut pool = royalty_pool::new_for_recording<USD>(&mut recording, &cap, &rec_issuance);
     revenue_share.register(&mut pool, &composition_pool, &root);
     assert!(terms.has_recording(object::id(&recording)));
     assert_eq!(pool.staked_shares(), SUPPLY / 5);
@@ -695,8 +584,11 @@ fun one_owner_shares_a_recording_in_a_single_transaction() {
     composition_pool.share();
     pool.share();
     revenue_share.share();
+    comp_issuance.freeze();
+    rec_issuance.freeze();
     test_scenario::return_shared(root);
-    test_scenario::return_shared(currency);
+    destroy(comp_shares);
+    destroy(rec_shares);
     destroy(composition);
     destroy(composition_cap);
     destroy(recording);
@@ -708,7 +600,7 @@ fun one_owner_shares_a_recording_in_a_single_transaction() {
 fun terms_and_revenue_share_views() {
     let mut ts = begin();
     ts.next_tx(COMPOSER);
-    let (mut composition, cap) = composition::new_for_testing<C1>(ts.ctx());
+    let (mut composition, cap) = composition::new_for_testing(ts.ctx());
     assert!(!recording_revenue_share::has_terms(&composition));
     recording_revenue_share::new_terms(&mut composition, &cap, bps::new(2_000)).share();
     assert!(recording_revenue_share::has_terms(&composition));
@@ -716,23 +608,24 @@ fun terms_and_revenue_share_views() {
     composition.share();
     transfer::public_transfer(cap, COMPOSER);
     ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
     assert_eq!(terms.composition_id(), composition_id);
-    let currency = ts.take_shared<Currency<R1>>();
-    let (mut recording, cap) = recording::new_for_testing<R1>(composition_id, ts.ctx());
+    let (mut recording, cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance, mut all_shares) = recording_share::issue(&mut recording, &cap);
     assert!(!recording_revenue_share::has_revenue_share(&recording));
     assert!(!terms.has_recording(object::id(&recording)));
-    let cut = balance::create_for_testing<R1>(SUPPLY / 5);
+    let cut = all_shares.split(SUPPLY / 5);
     let rate = terms.rate();
-    let revenue_share = terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx());
+    let revenue_share = terms.new(&mut recording, &cap, &issuance, cut, rate, ts.ctx());
     assert!(recording_revenue_share::has_revenue_share(&recording));
     assert!(terms.has_recording(object::id(&recording)));
     assert!(!terms.has_recording(object::id(&terms)));
     assert_eq!(revenue_share.composition_id(), terms.composition_id());
     revenue_share.share();
+    issuance.freeze();
     recording.share();
+    destroy(all_shares);
     destroy(cap);
-    test_scenario::return_shared(currency);
     test_scenario::return_shared(terms);
     ts.end();
 }
@@ -748,7 +641,7 @@ fun composition_earns_at_least_its_rate(
     second_seed: u64,
     third_seed: u64,
 ) {
-    let rate_bps = rate_seed % 10_000;
+    let rate_bps = 1 + rate_seed % 9_999;
     let cut = cut_for(rate_bps);
     let remaining = SUPPLY - cut;
     let artist_shares = 1 + artist_seed % remaining;
@@ -757,34 +650,23 @@ fun composition_earns_at_least_its_rate(
     let second = 1 + second_seed % 1_000_000_000_000;
     let third = 1 + third_seed % 1_000_000_000_000;
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, rate_bps);
+    let (composition_id, _) = compose(&mut ts, rate_bps);
     ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let composition_pool = ts.take_shared_by_id<RoyaltyPool<C1, USD>>(pool_id<USD>(composition_id));
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let composition_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(composition_id));
     let root = ts.take_shared<AccumulatorRoot>();
-    let currency = ts.take_shared<Currency<R1>>();
-    let (mut recording, cap) = recording::new_for_testing<R1>(composition_id, ts.ctx());
-    let cut_balance = balance::create_for_testing<R1>(cut);
+    let (mut recording, cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance, mut all_shares) = recording_share::issue(&mut recording, &cap);
+    let cut_shares = all_shares.split(cut);
     let rate = terms.rate();
-    let mut revenue_share = terms.new(
-        &mut recording,
-        &cap,
-        &currency,
-        rate,
-        cut_balance,
-        ts.ctx(),
-    );
-    let mut pool = royalty_pool::new_for_recording<R1, USD>(&mut recording, &cap);
+    let mut revenue_share = terms.new(&mut recording, &cap, &issuance, cut_shares, rate, ts.ctx());
+    let mut pool = royalty_pool::new_for_recording<USD>(&mut recording, &cap, &issuance);
     revenue_share.register(&mut pool, &composition_pool, &root);
-    let artist_balance = balance::create_for_testing<R1>(artist_shares);
-    let mut artist = royalty_pool_stake::new(artist_balance, ts.ctx());
+    let mut artist = royalty_pool_stake::new(all_shares.split(artist_shares), ts.ctx());
     pool.register_stake(&mut artist, &root);
     let mut paid = 0u128;
     let mut fan = if (fan_shares > 0) {
-        let mut fan = royalty_pool_stake::new(
-            balance::create_for_testing<R1>(fan_shares),
-            ts.ctx(),
-        );
+        let mut fan = royalty_pool_stake::new(all_shares.split(fan_shares), ts.ctx());
         pool.register_stake(&mut fan, &root);
         option::some(fan)
     } else option::none();
@@ -809,11 +691,12 @@ fun composition_earns_at_least_its_rate(
     assert!(deposited - paid <= 5);
     pool.share();
     revenue_share.share();
+    issuance.freeze();
     recording.share();
+    destroy(all_shares);
     destroy(artist);
     destroy(fan);
     destroy(cap);
-    test_scenario::return_shared(currency);
     test_scenario::return_shared(root);
     test_scenario::return_shared(composition_pool);
     test_scenario::return_shared(terms);
@@ -825,151 +708,93 @@ fun composition_earns_at_least_its_rate(
 #[test, expected_failure(abort_code = recording_revenue_share::EWrongShares)]
 fun new_rejects_shares_for_a_lower_rate() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    record_and_share<R1, C1>(&mut ts, composition_id, 1_500);
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    record_and_share(&mut ts, composition_id, 1_500);
     abort
 }
 
 #[test, expected_failure(abort_code = recording_revenue_share::EWrongShares)]
 fun new_rejects_shares_for_a_higher_rate() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    record_and_share<R1, C1>(&mut ts, composition_id, 2_500);
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    record_and_share(&mut ts, composition_id, 2_500);
     abort
 }
 
 #[test, expected_failure(abort_code = recording_revenue_share::EWrongRate)]
 fun new_rejects_a_rate_changed_after_it_was_read() {
     let mut ts = begin();
-    let (composition_id, composition_cap_id) = compose<C1>(&mut ts, 2_000);
+    let (composition_id, composition_cap_id) = compose(&mut ts, 2_000);
     ts.next_tx(COMPOSER);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
     let seen = terms.rate();
-    let composition_cap = ts.take_from_sender_by_id<CompositionAdminCap<C1>>(composition_cap_id);
+    let composition_cap = ts.take_from_sender_by_id<CompositionAdminCap>(composition_cap_id);
     terms.set_rate(&composition_cap, bps::new(10_000));
     ts.return_to_sender(composition_cap);
-    let (mut recording, cap) = recording::new_for_testing<R1>(composition_id, ts.ctx());
-    let currency = ts.take_shared<Currency<R1>>();
-    let cut = balance::create_for_testing<R1>(SUPPLY);
-    terms.new(&mut recording, &cap, &currency, seen, cut, ts.ctx()).share();
+    let (mut recording, cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance, cut) = recording_share::issue(&mut recording, &cap);
+    terms.new(&mut recording, &cap, &issuance, cut, seen, ts.ctx()).share();
     abort
 }
 
 #[test, expected_failure(abort_code = recording_revenue_share::EWrongShares)]
 fun new_rejects_wrong_shares() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
+    let (composition_id, _) = compose(&mut ts, 2_000);
     ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let (mut recording, cap) = recording::new_for_testing<R1>(composition_id, ts.ctx());
-    let cut = balance::create_for_testing<R1>(SUPPLY / 5 - 1);
-    let currency = ts.take_shared<Currency<R1>>();
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let (mut recording, cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance, mut all_shares) = recording_share::issue(&mut recording, &cap);
+    let cut = all_shares.split(SUPPLY / 5 - 1);
     let rate = terms.rate();
-    terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx()).share();
-    abort
-}
-
-#[test]
-fun new_reads_the_supply_from_the_currency() {
-    let mut ts = begin();
-    let mut registry = coin_registry::create_coin_data_registry_for_testing(ts.ctx());
-    share_currency!<R3>(&mut registry, SUPPLY / 10, ts.ctx());
-    destroy(registry);
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let currency = ts.take_shared<Currency<R3>>();
-    let (mut recording, cap) = recording::new_for_testing<R3>(composition_id, ts.ctx());
-    let cut = balance::create_for_testing<R3>(SUPPLY / 50);
-    let rate = terms.rate();
-    let revenue_share = terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx());
-    assert_eq!(revenue_share.stake().borrow().value(), SUPPLY / 50);
-    revenue_share.share();
-    recording.share();
-    destroy(cap);
-    test_scenario::return_shared(currency);
-    test_scenario::return_shared(terms);
-    ts.end();
-}
-
-#[test, expected_failure(abort_code = recording_revenue_share::ENoSupply)]
-fun new_rejects_an_unknown_supply() {
-    let mut ts = begin();
-    let mut registry = coin_registry::create_coin_data_registry_for_testing(ts.ctx());
-    let (initializer, treasury_cap) = coin_registry::new_currency<R3>(
-        &mut registry,
-        6,
-        b"RSHARE".to_string(),
-        b"Recording Share".to_string(),
-        b"".to_string(),
-        b"".to_string(),
-        ts.ctx(),
-    );
-    destroy(initializer.finalize(ts.ctx()));
-    destroy(treasury_cap);
-    destroy(registry);
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let currency = ts.take_shared<Currency<R3>>();
-    let (mut recording, cap) = recording::new_for_testing<R3>(composition_id, ts.ctx());
-    let rate = terms.rate();
-    terms.new(&mut recording, &cap, &currency, rate, balance::zero<R3>(), ts.ctx()).share();
+    terms.new(&mut recording, &cap, &issuance, cut, rate, ts.ctx()).share();
     abort
 }
 
 #[test, expected_failure(abort_code = derived_object::EObjectAlreadyExists)]
 fun a_recording_has_one_revenue_share() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, recording_cap_id, _) = record_and_share<R1, C1>(
-        &mut ts,
-        composition_id,
-        2_000,
-    );
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (recording_id, recording_cap_id, _) = record_and_share(&mut ts, composition_id, 2_000);
     ts.next_tx(ARTIST);
-    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(composition_id));
-    let mut recording = ts.take_shared_by_id<Recording<R1>>(recording_id);
-    let cap = ts.take_from_sender_by_id<RecordingAdminCap<R1>>(recording_cap_id);
-    let cut = balance::create_for_testing<R1>(SUPPLY / 5);
-    let currency = ts.take_shared<Currency<R1>>();
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let mut recording = ts.take_shared_by_id<Recording>(recording_id);
+    let cap = ts.take_from_sender_by_id<RecordingAdminCap>(recording_cap_id);
+    let issuance = ts.take_immutable_by_id<Issuance>(issuance_id_of(recording_id));
+    let cut = share::zero(&issuance);
     let rate = terms.rate();
-    terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx()).share();
+    terms.new(&mut recording, &cap, &issuance, cut, rate, ts.ctx()).share();
     abort
 }
 
 #[test, expected_failure(abort_code = recording_revenue_share::EWrongTerms)]
 fun new_rejects_another_compositions_terms() {
     let mut ts = begin();
-    let (first_id, _) = compose<C1>(&mut ts, 2_000);
-    let (second_id, _) = compose<C2>(&mut ts, 2_000);
+    let (first_id, _) = compose(&mut ts, 2_000);
+    let (second_id, _) = compose(&mut ts, 2_000);
     ts.next_tx(ARTIST);
-    let mut first_terms = ts.take_shared_by_id<RecordingRevenueShareTerms<C1>>(terms_id(first_id));
-    let (mut recording, cap) = recording::new_for_testing<R1>(second_id, ts.ctx());
-    let cut = balance::create_for_testing<R1>(SUPPLY / 5);
-    let currency = ts.take_shared<Currency<R1>>();
+    let mut first_terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(first_id));
+    let (mut recording, cap) = recording::new_for_testing(second_id, ts.ctx());
+    let (issuance, mut all_shares) = recording_share::issue(&mut recording, &cap);
+    let cut = all_shares.split(SUPPLY / 5);
     let rate = first_terms.rate();
-    first_terms.new(&mut recording, &cap, &currency, rate, cut, ts.ctx()).share();
+    first_terms.new(&mut recording, &cap, &issuance, cut, rate, ts.ctx()).share();
     abort
 }
 
 #[test, expected_failure(abort_code = derived_object::EObjectAlreadyExists)]
 fun recording_admin_cannot_open_a_second_pool() {
     let mut ts = begin();
-    let (composition_id, _) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, recording_cap_id, _) = record_and_share<R1, C1>(
-        &mut ts,
-        composition_id,
-        2_000,
-    );
-    open_pool<R1, USD>(&mut ts, recording_id, recording_cap_id);
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (recording_id, recording_cap_id, _) = record_and_share(&mut ts, composition_id, 2_000);
+    open_pool<USD>(&mut ts, recording_id, recording_cap_id);
     abort
 }
 
 #[test, expected_failure(abort_code = derived_object::EObjectAlreadyExists)]
 fun new_terms_twice_aborts() {
     let ctx = &mut tx_context::dummy();
-    let (mut composition, cap) = composition::new_for_testing<C1>(ctx);
+    let (mut composition, cap) = composition::new_for_testing(ctx);
     let _first = recording_revenue_share::new_terms(&mut composition, &cap, bps::new(2_000));
     let _second = recording_revenue_share::new_terms(&mut composition, &cap, bps::new(1_000));
     abort
@@ -978,15 +803,159 @@ fun new_terms_twice_aborts() {
 #[test, expected_failure(abort_code = recording_revenue_share::ENoStake)]
 fun withdraw_twice_aborts() {
     let mut ts = begin();
-    let (composition_id, composer_cap_id) = compose<C1>(&mut ts, 2_000);
-    let (recording_id, _, _) = record_and_share<R1, C1>(&mut ts, composition_id, 2_000);
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
     ts.next_tx(COMPOSER);
-    let cap = ts.take_from_sender_by_id<CompositionAdminCap<C1>>(composer_cap_id);
-    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare<R1, C1>>(
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(composer_cap_id);
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
         revenue_share_id(recording_id),
     );
     let stake = revenue_share.withdraw(&cap);
     destroy(stake);
     destroy(revenue_share.withdraw(&cap));
+    abort
+}
+
+// === Security: ID-bound caps, issuances, and pools ===
+
+#[test, expected_failure(abort_code = recording_revenue_share::EUnauthorized)]
+fun withdraw_wrong_composition_cap_aborts() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (_, other_composer_cap_id) = compose(&mut ts, 2_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
+    ts.next_tx(COMPOSER);
+    let wrong_cap = ts.take_from_sender_by_id<CompositionAdminCap>(other_composer_cap_id);
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
+        revenue_share_id(recording_id),
+    );
+    destroy(revenue_share.withdraw(&wrong_cap));
+    abort
+}
+
+#[test, expected_failure(abort_code = recording_revenue_share::EUnauthorized)]
+fun set_rate_wrong_composition_cap_aborts() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (_, other_composer_cap_id) = compose(&mut ts, 2_000);
+    ts.next_tx(COMPOSER);
+    let wrong_cap = ts.take_from_sender_by_id<CompositionAdminCap>(other_composer_cap_id);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    terms.set_rate(&wrong_cap, bps::new(1_000));
+    abort
+}
+
+#[test, expected_failure(abort_code = recording_revenue_share::EUnauthorized)]
+fun set_rate_wrong_cap_at_equal_rate_aborts() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (_, other_composer_cap_id) = compose(&mut ts, 2_000);
+    ts.next_tx(COMPOSER);
+    let wrong_cap = ts.take_from_sender_by_id<CompositionAdminCap>(other_composer_cap_id);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    terms.set_rate(&wrong_cap, bps::new(2_000));
+    abort
+}
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun new_terms_wrong_composition_cap_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut composition, _cap) = composition::new_for_testing(ctx);
+    let (_other, wrong_cap) = composition::new_for_testing(ctx);
+    let _terms = recording_revenue_share::new_terms(&mut composition, &wrong_cap, bps::new(2_000));
+    abort
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun new_wrong_recording_cap_aborts() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    ts.next_tx(ARTIST);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let (mut recording, cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (_other, wrong_cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance, mut all_shares) = recording_share::issue(&mut recording, &cap);
+    let cut = all_shares.split(SUPPLY / 5);
+    let rate = terms.rate();
+    terms.new(&mut recording, &wrong_cap, &issuance, cut, rate, ts.ctx()).share();
+    abort
+}
+
+#[test, expected_failure(abort_code = recording_revenue_share::EWrongIssuance)]
+fun new_rejects_another_recordings_issuance_aborts() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    ts.next_tx(ARTIST);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let (mut rec_a, cap_a) = recording::new_for_testing(composition_id, ts.ctx());
+    let (mut rec_b, cap_b) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance_b, mut shares_b) = recording_share::issue(&mut rec_b, &cap_b);
+    let cut = shares_b.split(SUPPLY / 5);
+    let rate = terms.rate();
+    terms.new(&mut rec_a, &cap_a, &issuance_b, cut, rate, ts.ctx()).share();
+    abort
+}
+
+#[test, expected_failure(abort_code = recording_revenue_share::EWrongIssuance)]
+fun new_rejects_off_terms_issuance_aborts() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    ts.next_tx(ARTIST);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let (mut rec, cap) = recording::new_for_testing(composition_id, ts.ctx());
+    let (off_terms, mut shares) = share::new(rec.uid_mut(&cap), 10_000, 6);
+    let cut = shares.split(2_000);
+    let rate = terms.rate();
+    terms.new(&mut rec, &cap, &off_terms, cut, rate, ts.ctx()).share();
+    abort
+}
+
+#[test, expected_failure(abort_code = recording_revenue_share::EWrongIssuance)]
+fun new_rejects_shares_of_another_issuance_aborts() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    ts.next_tx(ARTIST);
+    let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
+    let (mut rec_a, cap_a) = recording::new_for_testing(composition_id, ts.ctx());
+    let (mut rec_b, cap_b) = recording::new_for_testing(composition_id, ts.ctx());
+    let (issuance_a, _shares_a) = recording_share::issue(&mut rec_a, &cap_a);
+    let (_issuance_b, mut shares_b) = recording_share::issue(&mut rec_b, &cap_b);
+    let cut = shares_b.split(SUPPLY / 5);
+    let rate = terms.rate();
+    terms.new(&mut rec_a, &cap_a, &issuance_a, cut, rate, ts.ctx()).share();
+    abort
+}
+
+#[test, expected_failure(abort_code = recording_revenue_share::EWrongPool)]
+fun register_rejects_another_compositions_pool_aborts() {
+    let mut ts = begin();
+    let (comp_a, _) = compose(&mut ts, 2_000);
+    let (comp_b, comp_b_cap) = compose(&mut ts, 2_000);
+    let (rec_id, rec_cap, _) = record_and_share(&mut ts, comp_a, 2_000);
+    open_pool<EUR>(&mut ts, rec_id, rec_cap);
+    open_composition_pool<EUR>(&mut ts, comp_b, comp_b_cap);
+    ts.next_tx(STRANGER);
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(revenue_share_id(rec_id));
+    let mut rec_eur_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(rec_id));
+    let wrong_comp_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(comp_b));
+    let root = ts.take_shared<AccumulatorRoot>();
+    revenue_share.register(&mut rec_eur_pool, &wrong_comp_pool, &root);
+    abort
+}
+
+#[test, expected_failure(abort_code = royalty_pool::EWrongIssuance)]
+fun register_rejects_another_recordings_pool_aborts() {
+    let mut ts = begin();
+    let (comp_id, comp_cap) = compose(&mut ts, 2_000);
+    let (rec_a, _, _) = record_and_share(&mut ts, comp_id, 2_000);
+    let (rec_b, rec_b_cap, _) = record_and_share(&mut ts, comp_id, 2_000);
+    open_pool<EUR>(&mut ts, rec_b, rec_b_cap);
+    open_composition_pool<EUR>(&mut ts, comp_id, comp_cap);
+    ts.next_tx(STRANGER);
+    let mut revenue_share_a = ts.take_shared_by_id<RecordingRevenueShare>(revenue_share_id(rec_a));
+    let mut wrong_rec_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(rec_b));
+    let comp_eur_pool = ts.take_shared_by_id<RoyaltyPool<EUR>>(pool_id<EUR>(comp_id));
+    let root = ts.take_shared<AccumulatorRoot>();
+    revenue_share_a.register(&mut wrong_rec_pool, &comp_eur_pool, &root);
     abort
 }
