@@ -3,13 +3,16 @@
 
 module royalty_pool::royalty_pool;
 
+use composition_share::composition_share;
 use hikida::hikida;
 use miso_music::{
     composition::{Composition, CompositionAdminCap},
     recording::{Recording, RecordingAdminCap},
     release::Release
 };
+use recording_share::recording_share;
 use royalty_pool::royalty_pool_stake::RoyaltyPoolStake;
+use share::share::Issuance;
 use sui::{
     accumulator::AccumulatorRoot,
     balance::{Self, Balance},
@@ -25,6 +28,7 @@ use sui::{
 const ENoStakedShares: u64 = 0;
 const EStakeAlreadyRegistered: u64 = 1;
 const ERegistrationNotFound: u64 = 2;
+const EWrongIssuance: u64 = 3;
 
 // === Constants ===
 
@@ -32,8 +36,10 @@ const PRECISION: u128 = 1_000_000_000_000_000_000;
 
 // === Structs ===
 
-public struct RoyaltyPool<phantom Share, phantom Currency> has key {
+public struct RoyaltyPool<phantom Currency> has key {
     id: UID,
+    work_id: ID,
+    issuance_id: ID,
     balance: Balance<Currency>,
     staked_shares: u64,
     cumulative_royalty_per_share: u256,
@@ -45,9 +51,10 @@ public struct RoyaltyPoolKey<phantom Currency>() has copy, drop, store;
 
 // === Events ===
 
-public struct RoyaltyPoolCreatedEvent<phantom Share, phantom Currency> has copy, drop {
+public struct RoyaltyPoolCreatedEvent<phantom Currency> has copy, drop {
     pool_id: ID,
     work_id: ID,
+    issuance_id: ID,
 }
 
 public struct RoyaltyPoolStakeRegisteredEvent<phantom Currency> has copy, drop {
@@ -82,14 +89,11 @@ public struct RoyaltyPoolStakeUnregisteredEvent<phantom Currency> has copy, drop
 
 // === Public Functions ===
 
-public fun share<Share, Currency>(self: RoyaltyPool<Share, Currency>) {
+public fun share<Currency>(self: RoyaltyPool<Currency>) {
     transfer::share_object(self);
 }
 
-public fun deposit<Share, Currency>(
-    self: &mut RoyaltyPool<Share, Currency>,
-    balance: Balance<Currency>,
-) {
+public fun deposit<Currency>(self: &mut RoyaltyPool<Currency>, balance: Balance<Currency>) {
     let value = balance.value();
     if (value == 0) {
         balance.destroy_zero();
@@ -99,10 +103,7 @@ public fun deposit<Share, Currency>(
     self.fold(balance);
 }
 
-public fun settle<Share, Currency>(
-    self: &mut RoyaltyPool<Share, Currency>,
-    root: &AccumulatorRoot,
-): u64 {
+public fun settle<Currency>(self: &mut RoyaltyPool<Currency>, root: &AccumulatorRoot): u64 {
     let now = clock::borrow().timestamp_ms();
     if (now == self.last_settled_at_ms) return 0;
     self.last_settled_at_ms = now;
@@ -117,19 +118,20 @@ public fun settle<Share, Currency>(
     value
 }
 
-public fun receive_coins<Share, Currency>(
-    self: &mut RoyaltyPool<Share, Currency>,
+public fun receive_coins<Currency>(
+    self: &mut RoyaltyPool<Currency>,
     coins: vector<Receiving<Coin<Currency>>>,
 ): u64 {
     let pool_address = self.id.to_address();
     hikida::receive_coins_and_send_funds(&mut self.id, coins, pool_address)
 }
 
-public fun register_stake<Share, Currency>(
-    self: &mut RoyaltyPool<Share, Currency>,
-    stake: &mut RoyaltyPoolStake<Share>,
+public fun register_stake<Currency>(
+    self: &mut RoyaltyPool<Currency>,
+    stake: &mut RoyaltyPoolStake,
     root: &AccumulatorRoot,
 ) {
+    assert!(stake.issuance_id() == self.issuance_id, EWrongIssuance);
     let pool_id = self.id.to_inner();
     assert!(!stake.has_registration(pool_id), EStakeAlreadyRegistered);
     self.settle(root);
@@ -145,9 +147,9 @@ public fun register_stake<Share, Currency>(
     });
 }
 
-public fun unregister_stake<Share, Currency>(
-    self: &mut RoyaltyPool<Share, Currency>,
-    stake: &mut RoyaltyPoolStake<Share>,
+public fun unregister_stake<Currency>(
+    self: &mut RoyaltyPool<Currency>,
+    stake: &mut RoyaltyPoolStake,
     root: &AccumulatorRoot,
 ): Balance<Currency> {
     let pool_id = self.id.to_inner();
@@ -171,9 +173,9 @@ public fun unregister_stake<Share, Currency>(
     payout
 }
 
-public fun claim_royalties<Share, Currency>(
-    self: &mut RoyaltyPool<Share, Currency>,
-    stake: &mut RoyaltyPoolStake<Share>,
+public fun claim_royalties<Currency>(
+    self: &mut RoyaltyPool<Currency>,
+    stake: &mut RoyaltyPoolStake,
 ): Balance<Currency> {
     let pool_id = self.id.to_inner();
     assert!(stake.has_registration(pool_id), ERegistrationNotFound);
@@ -194,42 +196,44 @@ public fun claim_royalties<Share, Currency>(
 
 // === View Functions ===
 
-public fun pending_royalties<Share, Currency>(
-    self: &RoyaltyPool<Share, Currency>,
-    stake: &RoyaltyPoolStake<Share>,
+public fun pending_royalties<Currency>(
+    self: &RoyaltyPool<Currency>,
+    stake: &RoyaltyPoolStake,
 ): u64 {
     let pool_id = self.id.to_inner();
     if (!stake.has_registration(pool_id)) return 0;
     royalty(stake.value(), stake.registrations()[&pool_id], self.cumulative_royalty_per_share)
 }
 
-public fun staked_shares<Share, Currency>(self: &RoyaltyPool<Share, Currency>): u64 {
+public fun work_id<Currency>(self: &RoyaltyPool<Currency>): ID {
+    self.work_id
+}
+
+public fun issuance_id<Currency>(self: &RoyaltyPool<Currency>): ID {
+    self.issuance_id
+}
+
+public fun staked_shares<Currency>(self: &RoyaltyPool<Currency>): u64 {
     self.staked_shares
 }
 
-public fun balance_value<Share, Currency>(self: &RoyaltyPool<Share, Currency>): u64 {
+public fun balance_value<Currency>(self: &RoyaltyPool<Currency>): u64 {
     self.balance.value()
 }
 
-public fun cumulative_royalty_per_share<Share, Currency>(
-    self: &RoyaltyPool<Share, Currency>,
-): u256 {
+public fun cumulative_royalty_per_share<Currency>(self: &RoyaltyPool<Currency>): u256 {
     self.cumulative_royalty_per_share
 }
 
-public fun last_settled_at_ms<Share, Currency>(self: &RoyaltyPool<Share, Currency>): u64 {
+public fun last_settled_at_ms<Currency>(self: &RoyaltyPool<Currency>): u64 {
     self.last_settled_at_ms
 }
 
-public fun derive_recording_pool_address<RecordingShare, Currency>(
-    recording: &Recording<RecordingShare>,
-): address {
+public fun derive_recording_pool_address<Currency>(recording: &Recording): address {
     derived_object::derive_address(object::id(recording), RoyaltyPoolKey<Currency>())
 }
 
-public fun derive_composition_pool_address<CompositionShare, Currency>(
-    composition: &Composition<CompositionShare>,
-): address {
+public fun derive_composition_pool_address<Currency>(composition: &Composition): address {
     derived_object::derive_address(object::id(composition), RoyaltyPoolKey<Currency>())
 }
 
@@ -241,37 +245,49 @@ public fun derive_release_recording_pool_addresses<Currency>(release: &Release):
 
 // === Admin Functions ===
 
-public fun new_for_recording<RecordingShare, Currency>(
-    recording: &mut Recording<RecordingShare>,
-    cap: &RecordingAdminCap<RecordingShare>,
-): RoyaltyPool<RecordingShare, Currency> {
-    new(recording.uid_mut(cap))
+public fun new_for_recording<Currency>(
+    recording: &mut Recording,
+    cap: &RecordingAdminCap,
+    issuance: &Issuance,
+): RoyaltyPool<Currency> {
+    let work = recording.uid_mut(cap);
+    assert!(recording_share::is_issuance(issuance, work.to_inner()), EWrongIssuance);
+    new(work, object::id(issuance))
 }
 
-public fun new_for_composition<CompositionShare, Currency>(
-    composition: &mut Composition<CompositionShare>,
-    cap: &CompositionAdminCap<CompositionShare>,
-): RoyaltyPool<CompositionShare, Currency> {
-    new(composition.uid_mut(cap))
+public fun new_for_composition<Currency>(
+    composition: &mut Composition,
+    cap: &CompositionAdminCap,
+    issuance: &Issuance,
+): RoyaltyPool<Currency> {
+    let work = composition.uid_mut(cap);
+    assert!(composition_share::is_issuance(issuance, work.to_inner()), EWrongIssuance);
+    new(work, object::id(issuance))
 }
 
 // === Private Functions ===
 
-fun new<Share, Currency>(work: &mut UID): RoyaltyPool<Share, Currency> {
+fun new<Currency>(work: &mut UID, issuance_id: ID): RoyaltyPool<Currency> {
     let work_id = work.to_inner();
-    let pool = RoyaltyPool<Share, Currency> {
+    let pool = RoyaltyPool<Currency> {
         id: derived_object::claim(work, RoyaltyPoolKey<Currency>()),
+        work_id,
+        issuance_id,
         balance: balance::zero(),
         staked_shares: 0,
         cumulative_royalty_per_share: 0,
         remainder: 0,
         last_settled_at_ms: 0,
     };
-    emit(RoyaltyPoolCreatedEvent<Share, Currency> { pool_id: object::id(&pool), work_id });
+    emit(RoyaltyPoolCreatedEvent<Currency> {
+        pool_id: object::id(&pool),
+        work_id,
+        issuance_id,
+    });
     pool
 }
 
-fun fold<Share, Currency>(self: &mut RoyaltyPool<Share, Currency>, balance: Balance<Currency>) {
+fun fold<Currency>(self: &mut RoyaltyPool<Currency>, balance: Balance<Currency>) {
     let value = balance.value();
     let staked_shares = self.staked_shares as u128;
     let numerator = (value as u128) * PRECISION + self.remainder;
@@ -299,20 +315,20 @@ public fun derive_address_for_testing<Currency>(work_id: ID): address {
 }
 
 #[test_only]
-public fun new_for_testing<Share, Currency>(parent: &mut UID): RoyaltyPool<Share, Currency> {
-    new(parent)
+public fun new_for_testing<Currency>(parent: &mut UID, issuance: &Issuance): RoyaltyPool<Currency> {
+    new(parent, object::id(issuance))
 }
 
 #[test_only]
-public fun remainder_for_testing<Share, Currency>(self: &RoyaltyPool<Share, Currency>): u128 {
+public fun remainder_for_testing<Currency>(self: &RoyaltyPool<Currency>): u128 {
     self.remainder
 }
 
 #[test_only]
-public fun royalty_pool_created_fields_for_testing<Share, Currency>(
-    event: &RoyaltyPoolCreatedEvent<Share, Currency>,
-): (ID, ID) {
-    (event.pool_id, event.work_id)
+public fun royalty_pool_created_fields_for_testing<Currency>(
+    event: &RoyaltyPoolCreatedEvent<Currency>,
+): (ID, ID, ID) {
+    (event.pool_id, event.work_id, event.issuance_id)
 }
 
 #[test_only]

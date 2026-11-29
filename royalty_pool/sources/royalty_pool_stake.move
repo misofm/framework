@@ -3,97 +3,108 @@
 
 module royalty_pool::royalty_pool_stake;
 
-use sui::{balance::Balance, event::emit, vec_map::{Self, VecMap}};
+use share::share::Share;
+use sui::{event::emit, vec_map::{Self, VecMap}};
 
 // === Errors ===
 
-const EZeroBalance: u64 = 0;
+const EZeroShares: u64 = 0;
 const EPoolsRegistered: u64 = 1;
 
 // === Structs ===
 
-public struct RoyaltyPoolStake<phantom Share> has key, store {
+public struct RoyaltyPoolStake has key, store {
     id: UID,
-    balance: Balance<Share>,
+    shares: Share,
     registrations: VecMap<ID, u256>,
 }
 
 // === Events ===
 
-public struct RoyaltyPoolStakeCreatedEvent<phantom Share> has copy, drop {
+public struct RoyaltyPoolStakeCreatedEvent has copy, drop {
     stake_id: ID,
+    issuance_id: ID,
     shares: u64,
 }
 
-public struct RoyaltyPoolStakeDestroyedEvent<phantom Share> has copy, drop {
+public struct RoyaltyPoolStakeDestroyedEvent has copy, drop {
     stake_id: ID,
+    issuance_id: ID,
     shares: u64,
 }
 
 // === Public Functions ===
 
-public fun new<Share>(balance: Balance<Share>, ctx: &mut TxContext): RoyaltyPoolStake<Share> {
-    let shares = balance.value();
-    assert!(shares > 0, EZeroBalance);
-    let stake = RoyaltyPoolStake { id: object::new(ctx), balance, registrations: vec_map::empty() };
-    emit(RoyaltyPoolStakeCreatedEvent<Share> { stake_id: stake.id.to_inner(), shares });
+public fun new(shares: Share, ctx: &mut TxContext): RoyaltyPoolStake {
+    let amount = shares.value();
+    assert!(amount > 0, EZeroShares);
+    let issuance_id = shares.issuance_id();
+    let stake = RoyaltyPoolStake { id: object::new(ctx), shares, registrations: vec_map::empty() };
+    emit(RoyaltyPoolStakeCreatedEvent {
+        stake_id: stake.id.to_inner(),
+        issuance_id,
+        shares: amount,
+    });
     stake
 }
 
-public fun destroy<Share>(self: RoyaltyPoolStake<Share>): Balance<Share> {
-    let RoyaltyPoolStake { id, balance, registrations } = self;
+public fun destroy(self: RoyaltyPoolStake): Share {
+    let RoyaltyPoolStake { id, shares, registrations } = self;
     assert!(registrations.is_empty(), EPoolsRegistered);
-    emit(RoyaltyPoolStakeDestroyedEvent<Share> {
+    emit(RoyaltyPoolStakeDestroyedEvent {
         stake_id: id.to_inner(),
-        shares: balance.value(),
+        issuance_id: shares.issuance_id(),
+        shares: shares.value(),
     });
     id.delete();
-    balance
+    shares
 }
 
 // === View Functions ===
 
-public fun value<Share>(self: &RoyaltyPoolStake<Share>): u64 {
-    self.balance.value()
+public fun issuance_id(self: &RoyaltyPoolStake): ID {
+    self.shares.issuance_id()
 }
 
-public fun has_registration<Share>(self: &RoyaltyPoolStake<Share>, pool_id: ID): bool {
+public fun value(self: &RoyaltyPoolStake): u64 {
+    self.shares.value()
+}
+
+public fun has_registration(self: &RoyaltyPoolStake, pool_id: ID): bool {
     self.registrations.contains(&pool_id)
 }
 
-public fun pool_ids<Share>(self: &RoyaltyPoolStake<Share>): vector<ID> {
+public fun pool_ids(self: &RoyaltyPoolStake): vector<ID> {
     self.registrations.keys()
 }
 
 // === Package Functions ===
 
-public(package) fun registrations<Share>(self: &RoyaltyPoolStake<Share>): &VecMap<ID, u256> {
+public(package) fun registrations(self: &RoyaltyPoolStake): &VecMap<ID, u256> {
     &self.registrations
 }
 
-public(package) fun registrations_mut<Share>(
-    self: &mut RoyaltyPoolStake<Share>,
-): &mut VecMap<ID, u256> {
+public(package) fun registrations_mut(self: &mut RoyaltyPoolStake): &mut VecMap<ID, u256> {
     &mut self.registrations
 }
 
 // === Test Functions ===
 
 #[test_only]
-public fun registration_debt_for_testing<Share>(self: &RoyaltyPoolStake<Share>, pool_id: ID): u256 {
+public fun registration_debt_for_testing(self: &RoyaltyPoolStake, pool_id: ID): u256 {
     self.registrations[&pool_id]
 }
 
 #[test_only]
-public fun royalty_pool_stake_created_fields_for_testing<Share>(
-    event: &RoyaltyPoolStakeCreatedEvent<Share>,
-): (ID, u64) {
-    (event.stake_id, event.shares)
+public fun royalty_pool_stake_created_fields_for_testing(
+    event: &RoyaltyPoolStakeCreatedEvent,
+): (ID, ID, u64) {
+    (event.stake_id, event.issuance_id, event.shares)
 }
 
 #[test_only]
-public fun royalty_pool_stake_destroyed_fields_for_testing<Share>(
-    event: &RoyaltyPoolStakeDestroyedEvent<Share>,
-): (ID, u64) {
-    (event.stake_id, event.shares)
+public fun royalty_pool_stake_destroyed_fields_for_testing(
+    event: &RoyaltyPoolStakeDestroyedEvent,
+): (ID, ID, u64) {
+    (event.stake_id, event.issuance_id, event.shares)
 }

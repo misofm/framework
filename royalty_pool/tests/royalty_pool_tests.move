@@ -4,7 +4,9 @@
 #[test_only]
 module royalty_pool::royalty_pool_tests;
 
+use composition_share::composition_share;
 use miso_music::{composition, recording, release};
+use recording_share::recording_share;
 use royalty_pool::{
     royalty_pool::{
         Self,
@@ -22,10 +24,11 @@ use royalty_pool::{
         RoyaltyPoolStakeDestroyedEvent,
     }
 };
+use share::share::{Self, Issuance, Share};
 use std::{u64, unit_test::{assert_eq, destroy}};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
-    balance::{Self, Balance},
+    balance,
     coin::{Self, Coin},
     derived_object,
     event,
@@ -38,9 +41,12 @@ const ALICE: address = @0xA1;
 const STRANGER: address = @0x51;
 
 const T0: u64 = 1_000;
+const SUPPLY: u64 = 100_000_000_000_000;
 
-public struct SHARE() has drop;
-public struct OTHER_SHARE() has drop;
+public struct ShareSupply has key {
+    id: UID,
+    shares: Share,
+}
 public struct TEST_CURRENCY() has drop;
 public struct OTHER_CURRENCY() has drop;
 
@@ -49,6 +55,11 @@ public struct OTHER_CURRENCY() has drop;
 fun begin(): Scenario {
     let mut scenario = test_scenario::begin(@0x0);
     accumulator::create_for_testing(scenario.ctx());
+    let mut issuer = object::new(scenario.ctx());
+    let (issuance, shares) = share::new(&mut issuer, SUPPLY, 6);
+    issuance.freeze();
+    destroy(issuer);
+    transfer::share_object(ShareSupply { id: object::new(scenario.ctx()), shares });
     scenario.next_tx(ALICE);
     scenario
 }
@@ -62,17 +73,23 @@ fun next_tx_at(scenario: &mut Scenario, ms: u64) {
     scenario.next_with_context(builder);
 }
 
-fun new_pool<Currency>(parent: &mut UID): RoyaltyPool<SHARE, Currency> {
-    royalty_pool::new_for_testing<SHARE, Currency>(parent)
+fun new_pool<Currency>(scenario: &Scenario, parent: &mut UID): RoyaltyPool<Currency> {
+    let issuance = scenario.take_immutable<Issuance>();
+    let pool = royalty_pool::new_for_testing<Currency>(parent, &issuance);
+    test_scenario::return_immutable(issuance);
+    pool
 }
 
-fun shares(shares: u64): Balance<SHARE> {
-    balance::create_for_testing<SHARE>(shares)
+fun split_shares(scenario: &Scenario, amount: u64): Share {
+    let mut supply = scenario.take_shared<ShareSupply>();
+    let out = supply.shares.split(amount);
+    test_scenario::return_shared(supply);
+    out
 }
 
 fun unregister<Currency>(
-    pool: &mut RoyaltyPool<SHARE, Currency>,
-    s: &mut RoyaltyPoolStake<SHARE>,
+    pool: &mut RoyaltyPool<Currency>,
+    s: &mut RoyaltyPoolStake,
     root: &AccumulatorRoot,
 ): u64 {
     balance::destroy_for_testing(pool.unregister_stake(s, root))
@@ -81,7 +98,7 @@ fun unregister<Currency>(
 fun create_pool(scenario: &mut Scenario): ID {
     scenario.next_tx(ALICE);
     let mut parent = object::new(scenario.ctx());
-    let pool = new_pool<TEST_CURRENCY>(&mut parent);
+    let pool = new_pool<TEST_CURRENCY>(scenario, &mut parent);
     let pool_id = object::id(&pool);
     pool.share();
     destroy(parent);
@@ -90,17 +107,18 @@ fun create_pool(scenario: &mut Scenario): ID {
 
 fun send_to_pool<Currency>(scenario: &mut Scenario, pool_id: ID, value: u64) {
     scenario.next_tx(ALICE);
-    let mut pool = scenario.take_shared_by_id<RoyaltyPool<SHARE, Currency>>(pool_id);
+    let mut pool = scenario.take_shared_by_id<RoyaltyPool<Currency>>(pool_id);
     pool.deposit(balance::create_for_testing<Currency>(value));
     test_scenario::return_shared(pool);
 }
 
-fun new_stake(scenario: &mut Scenario, shares: u64): RoyaltyPoolStake<SHARE> {
+fun new_stake(scenario: &mut Scenario, amount: u64): RoyaltyPoolStake {
     scenario.next_tx(ALICE);
-    royalty_pool_stake::new(shares(shares), scenario.ctx())
+    let shares = split_shares(scenario, amount);
+    royalty_pool_stake::new(shares, scenario.ctx())
 }
 
-fun take_pool(scenario: &Scenario, pool_id: ID): RoyaltyPool<SHARE, TEST_CURRENCY> {
+fun take_pool(scenario: &Scenario, pool_id: ID): RoyaltyPool<TEST_CURRENCY> {
     scenario.take_shared_by_id(pool_id)
 }
 
@@ -109,34 +127,51 @@ fun take_pool(scenario: &Scenario, pool_id: ID): RoyaltyPool<SHARE, TEST_CURRENC
 #[test]
 fun stake_round_trip() {
     let mut ctx = tx_context::dummy();
-    let stake = royalty_pool_stake::new(shares(100), &mut ctx);
+    let mut parent = object::new(&mut ctx);
+    let (issuance, mut all) = share::new(&mut parent, SUPPLY, 6);
+    let issuance_id = object::id(&issuance);
+    let stake = royalty_pool_stake::new(all.split(100), &mut ctx);
     let stake_id = object::id(&stake);
-    let created = event::events_by_type<RoyaltyPoolStakeCreatedEvent<SHARE>>();
+    let created = event::events_by_type<RoyaltyPoolStakeCreatedEvent>();
     assert_eq!(created.length(), 1);
-    let (created_id, shares) = royalty_pool_stake::royalty_pool_stake_created_fields_for_testing(
-        &created[0],
-    );
+    let (
+        created_id,
+        created_issuance_id,
+        shares,
+    ) = royalty_pool_stake::royalty_pool_stake_created_fields_for_testing(&created[0]);
     assert_eq!(created_id, stake_id);
+    assert_eq!(created_issuance_id, issuance_id);
     assert_eq!(shares, 100);
+    assert_eq!(stake.issuance_id(), issuance_id);
     assert_eq!(stake.value(), 100);
-    let balance = royalty_pool_stake::destroy(stake);
-    let destroyed = event::events_by_type<RoyaltyPoolStakeDestroyedEvent<SHARE>>();
+    let recovered = royalty_pool_stake::destroy(stake);
+    let destroyed = event::events_by_type<RoyaltyPoolStakeDestroyedEvent>();
     assert_eq!(destroyed.length(), 1);
     let (
         destroyed_id,
+        destroyed_issuance_id,
         destroyed_shares,
     ) = royalty_pool_stake::royalty_pool_stake_destroyed_fields_for_testing(&destroyed[0]);
     assert_eq!(destroyed_id, stake_id);
+    assert_eq!(destroyed_issuance_id, issuance_id);
     assert_eq!(destroyed_shares, 100);
-    destroy(balance);
+    destroy(recovered);
+    destroy(all);
+    destroy(issuance);
+    destroy(parent);
 }
 
-#[test, expected_failure(abort_code = royalty_pool_stake::EZeroBalance)]
-fun stake_rejects_zero_balance() {
+#[test, expected_failure(abort_code = royalty_pool_stake::EZeroShares)]
+fun stake_rejects_zero_shares() {
     let mut ctx = tx_context::dummy();
-    let stake = royalty_pool_stake::new(shares(0), &mut ctx);
-    let balance = royalty_pool_stake::destroy(stake);
-    destroy(balance);
+    let mut parent = object::new(&mut ctx);
+    let (issuance, all) = share::new(&mut parent, SUPPLY, 6);
+    let stake = royalty_pool_stake::new(share::zero(&issuance), &mut ctx);
+    let recovered = royalty_pool_stake::destroy(stake);
+    destroy(recovered);
+    destroy(all);
+    destroy(issuance);
+    destroy(parent);
 }
 
 // === Core register → deposit → claim → unregister flow ===
@@ -540,8 +575,10 @@ fun two_currencies_same_stake() {
     let mut scenario = begin();
     scenario.next_tx(ALICE);
     let mut parent = object::new(scenario.ctx());
-    let pool_a = new_pool<TEST_CURRENCY>(&mut parent);
-    let pool_b = new_pool<OTHER_CURRENCY>(&mut parent);
+    let issuance = scenario.take_immutable<Issuance>();
+    let pool_a = royalty_pool::new_for_testing<TEST_CURRENCY>(&mut parent, &issuance);
+    let pool_b = royalty_pool::new_for_testing<OTHER_CURRENCY>(&mut parent, &issuance);
+    test_scenario::return_immutable(issuance);
     let id_a = object::id(&pool_a);
     let id_b = object::id(&pool_b);
     pool_a.share();
@@ -549,8 +586,8 @@ fun two_currencies_same_stake() {
     destroy(parent);
     scenario.next_tx(ALICE);
     let mut s = new_stake(&mut scenario, 100);
-    let mut pool_a = scenario.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(id_a);
-    let mut pool_b = scenario.take_shared_by_id<RoyaltyPool<SHARE, OTHER_CURRENCY>>(id_b);
+    let mut pool_a = scenario.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(id_a);
+    let mut pool_b = scenario.take_shared_by_id<RoyaltyPool<OTHER_CURRENCY>>(id_b);
     let root = take_root(&scenario);
     pool_a.register_stake(&mut s, &root);
     pool_b.register_stake(&mut s, &root);
@@ -596,8 +633,8 @@ fun two_currencies_same_stake() {
     send_to_pool<TEST_CURRENCY>(&mut scenario, id_a, 500);
     send_to_pool<OTHER_CURRENCY>(&mut scenario, id_b, 700);
     scenario.next_tx(ALICE);
-    let mut pool_a = scenario.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(id_a);
-    let mut pool_b = scenario.take_shared_by_id<RoyaltyPool<SHARE, OTHER_CURRENCY>>(id_b);
+    let mut pool_a = scenario.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(id_a);
+    let mut pool_b = scenario.take_shared_by_id<RoyaltyPool<OTHER_CURRENCY>>(id_b);
     let r_a = pool_a.claim_royalties(&mut s);
     let r_b = pool_b.claim_royalties(&mut s);
     assert_eq!(r_a.value(), 500);
@@ -665,7 +702,7 @@ fun derive_address_matches_pool_address() {
     let mut scenario = begin();
     let mut parent = object::new(scenario.ctx());
     let parent_id = parent.to_inner();
-    let pool = new_pool<TEST_CURRENCY>(&mut parent);
+    let pool = new_pool<TEST_CURRENCY>(&scenario, &mut parent);
     let pool_address = object::id(&pool).to_address();
     assert_eq!(royalty_pool::derive_address_for_testing<TEST_CURRENCY>(parent_id), pool_address);
     assert!(royalty_pool::derive_address_for_testing<OTHER_CURRENCY>(parent_id) != pool_address);
@@ -678,8 +715,10 @@ fun derive_address_matches_pool_address() {
 fun second_pool_same_parent_and_currency_aborts() {
     let mut scenario = begin();
     let mut parent = object::new(scenario.ctx());
-    let first = new_pool<TEST_CURRENCY>(&mut parent);
-    let second = royalty_pool::new_for_testing<OTHER_SHARE, TEST_CURRENCY>(&mut parent);
+    let issuance = scenario.take_immutable<Issuance>();
+    let first = royalty_pool::new_for_testing<TEST_CURRENCY>(&mut parent, &issuance);
+    let second = royalty_pool::new_for_testing<TEST_CURRENCY>(&mut parent, &issuance);
+    test_scenario::return_immutable(issuance);
     first.share();
     second.share();
     destroy(parent);
@@ -691,16 +730,16 @@ fun sharing_is_silent_and_preserves_pre_share_state() {
     let mut scenario = begin();
     scenario.next_tx(ALICE);
     let mut parent = object::new(scenario.ctx());
-    let mut pool = new_pool<TEST_CURRENCY>(&mut parent);
+    let mut pool = new_pool<TEST_CURRENCY>(&scenario, &mut parent);
     let pool_id = object::id(&pool);
-    let mut s = royalty_pool_stake::new(shares(100), scenario.ctx());
+    let mut s = royalty_pool_stake::new(split_shares(&scenario, 100), scenario.ctx());
     let root = take_root(&scenario);
     pool.register_stake(&mut s, &root);
     pool.deposit(balance::create_for_testing<TEST_CURRENCY>(250));
     let event_count = event::num_events();
     pool.share();
     assert_eq!(event::num_events(), event_count);
-    let created = event::events_by_type<RoyaltyPoolCreatedEvent<SHARE, TEST_CURRENCY>>();
+    let created = event::events_by_type<RoyaltyPoolCreatedEvent<TEST_CURRENCY>>();
     assert_eq!(created.length(), 1);
     destroy(parent);
     test_scenario::return_shared(root);
@@ -722,14 +761,14 @@ fun event_type_separates_currency() {
     let mut scenario = begin();
     scenario.next_tx(ALICE);
     let mut parent = object::new(scenario.ctx());
-    let pool_a = new_pool<TEST_CURRENCY>(&mut parent);
-    let pool_b = new_pool<OTHER_CURRENCY>(&mut parent);
-    let a = event::events_by_type<RoyaltyPoolCreatedEvent<SHARE, TEST_CURRENCY>>();
-    let b = event::events_by_type<RoyaltyPoolCreatedEvent<SHARE, OTHER_CURRENCY>>();
+    let issuance = scenario.take_immutable<Issuance>();
+    let pool_a = royalty_pool::new_for_testing<TEST_CURRENCY>(&mut parent, &issuance);
+    let pool_b = royalty_pool::new_for_testing<OTHER_CURRENCY>(&mut parent, &issuance);
+    test_scenario::return_immutable(issuance);
+    let a = event::events_by_type<RoyaltyPoolCreatedEvent<TEST_CURRENCY>>();
+    let b = event::events_by_type<RoyaltyPoolCreatedEvent<OTHER_CURRENCY>>();
     assert_eq!(a.length(), 1);
     assert_eq!(b.length(), 1);
-    let other = event::events_by_type<RoyaltyPoolCreatedEvent<OTHER_SHARE, TEST_CURRENCY>>();
-    assert_eq!(other.length(), 0);
     pool_a.share();
     pool_b.share();
     destroy(parent);
@@ -739,37 +778,45 @@ fun event_type_separates_currency() {
 #[test]
 fun work_pools_are_at_their_derived_addresses() {
     let mut scenario = begin();
-    let (mut composition, composition_cap) = composition::new_for_testing<SHARE>(scenario.ctx());
+    let (mut composition, composition_cap) = composition::new_for_testing(scenario.ctx());
     let composition_id = object::id(&composition);
-    let (mut recording, recording_cap) = recording::new_for_testing<OTHER_SHARE>(
+    let (mut recording, recording_cap) = recording::new_for_testing(
         composition_id,
         scenario.ctx(),
     );
-    let composition_pool: RoyaltyPool<SHARE, TEST_CURRENCY> = royalty_pool::new_for_composition(
+    let (comp_issuance, comp_shares) = composition_share::issue(
         &mut composition,
         &composition_cap,
     );
-    let recording_pool: RoyaltyPool<OTHER_SHARE, TEST_CURRENCY> = royalty_pool::new_for_recording(
+    let (rec_issuance, rec_shares) = recording_share::issue(&mut recording, &recording_cap);
+    let composition_pool: RoyaltyPool<TEST_CURRENCY> = royalty_pool::new_for_composition(
+        &mut composition,
+        &composition_cap,
+        &comp_issuance,
+    );
+    let recording_pool: RoyaltyPool<TEST_CURRENCY> = royalty_pool::new_for_recording(
         &mut recording,
         &recording_cap,
+        &rec_issuance,
     );
-    let eur_pool: RoyaltyPool<OTHER_SHARE, OTHER_CURRENCY> = royalty_pool::new_for_recording(
+    let eur_pool: RoyaltyPool<OTHER_CURRENCY> = royalty_pool::new_for_recording(
         &mut recording,
         &recording_cap,
+        &rec_issuance,
     );
-    let derived = royalty_pool::derive_composition_pool_address<SHARE, TEST_CURRENCY>(&composition);
+    let derived = royalty_pool::derive_composition_pool_address<TEST_CURRENCY>(&composition);
     assert_eq!(object::id(&composition_pool).to_address(), derived);
-    let derived = royalty_pool::derive_recording_pool_address<OTHER_SHARE, TEST_CURRENCY>(
-        &recording,
-    );
+    let derived = royalty_pool::derive_recording_pool_address<TEST_CURRENCY>(&recording);
     assert_eq!(object::id(&recording_pool).to_address(), derived);
-    let derived = royalty_pool::derive_recording_pool_address<OTHER_SHARE, OTHER_CURRENCY>(
-        &recording,
-    );
+    let derived = royalty_pool::derive_recording_pool_address<OTHER_CURRENCY>(&recording);
     assert_eq!(object::id(&eur_pool).to_address(), derived);
     composition_pool.share();
     recording_pool.share();
     eur_pool.share();
+    destroy(comp_issuance);
+    destroy(comp_shares);
+    destroy(rec_issuance);
+    destroy(rec_shares);
     destroy(composition);
     destroy(composition_cap);
     destroy(recording);
@@ -802,19 +849,24 @@ fun release_recording_pool_addresses_follow_the_tracklist() {
 #[test, expected_failure(abort_code = derived_object::EObjectAlreadyExists)]
 fun second_recording_pool_for_a_currency_aborts() {
     let mut scenario = begin();
-    let (mut recording, cap) = recording::new_for_testing<SHARE>(
+    let (mut recording, cap) = recording::new_for_testing(
         object::id_from_address(@0xC0),
         scenario.ctx(),
     );
-    let first: RoyaltyPool<SHARE, TEST_CURRENCY> = royalty_pool::new_for_recording(
+    let (issuance, shares) = recording_share::issue(&mut recording, &cap);
+    let first: RoyaltyPool<TEST_CURRENCY> = royalty_pool::new_for_recording(
         &mut recording,
         &cap,
+        &issuance,
     );
-    let _second: RoyaltyPool<SHARE, TEST_CURRENCY> = royalty_pool::new_for_recording(
+    let _second: RoyaltyPool<TEST_CURRENCY> = royalty_pool::new_for_recording(
         &mut recording,
         &cap,
+        &issuance,
     );
     first.share();
+    destroy(issuance);
+    destroy(shares);
     abort
 }
 
@@ -1298,8 +1350,8 @@ fun settle_with_no_stakers_is_a_noop() {
 fun settle_stamps_once_per_timestamp() {
     let mut scenario = begin();
     let mut parent = object::new(scenario.ctx());
-    let mut pool = new_pool<TEST_CURRENCY>(&mut parent);
-    let mut s = royalty_pool_stake::new(shares(100), scenario.ctx());
+    let mut pool = new_pool<TEST_CURRENCY>(&scenario, &mut parent);
+    let mut s = royalty_pool_stake::new(split_shares(&scenario, 100), scenario.ctx());
     next_tx_at(&mut scenario, T0);
     let root = take_root(&scenario);
     assert_eq!(pool.settle(&root), 0);
@@ -1329,9 +1381,10 @@ fun settle_stamps_once_per_timestamp() {
 fun register_and_unregister_stamp_claim_does_not() {
     let mut scenario = begin();
     let mut parent = object::new(scenario.ctx());
-    let mut pool = new_pool<TEST_CURRENCY>(&mut parent);
-    let mut a = royalty_pool_stake::new(shares(100), scenario.ctx());
-    let mut b = royalty_pool_stake::new(shares(100), scenario.ctx());
+    let mut pool = new_pool<TEST_CURRENCY>(&scenario, &mut parent);
+    let mut batch = split_shares(&scenario, 200);
+    let mut a = royalty_pool_stake::new(batch.split(100), scenario.ctx());
+    let mut b = royalty_pool_stake::new(batch, scenario.ctx());
     next_tx_at(&mut scenario, T0);
     let root = take_root(&scenario);
     pool.register_stake(&mut a, &root);
@@ -1364,8 +1417,8 @@ fun register_and_unregister_stamp_claim_does_not() {
 fun exit_with_unregister_alone() {
     let mut scenario = begin();
     let mut parent = object::new(scenario.ctx());
-    let mut pool = new_pool<TEST_CURRENCY>(&mut parent);
-    let mut s = royalty_pool_stake::new(shares(100), scenario.ctx());
+    let mut pool = new_pool<TEST_CURRENCY>(&scenario, &mut parent);
+    let mut s = royalty_pool_stake::new(split_shares(&scenario, 100), scenario.ctx());
     next_tx_at(&mut scenario, T0);
     let root = take_root(&scenario);
     pool.register_stake(&mut s, &root);
@@ -1503,8 +1556,10 @@ fun create_two_pools_same_currency(scenario: &mut Scenario): (ID, ID) {
     scenario.next_tx(ALICE);
     let mut parent_a = object::new(scenario.ctx());
     let mut parent_b = object::new(scenario.ctx());
-    let pool_a = new_pool<TEST_CURRENCY>(&mut parent_a);
-    let pool_b = new_pool<TEST_CURRENCY>(&mut parent_b);
+    let issuance = scenario.take_immutable<Issuance>();
+    let pool_a = royalty_pool::new_for_testing<TEST_CURRENCY>(&mut parent_a, &issuance);
+    let pool_b = royalty_pool::new_for_testing<TEST_CURRENCY>(&mut parent_b, &issuance);
+    test_scenario::return_immutable(issuance);
     let id_a = object::id(&pool_a);
     let id_b = object::id(&pool_b);
     pool_a.share();
@@ -1585,23 +1640,33 @@ fun claim_aborts_at_wrong_pool() {
 // === Event payloads ===
 
 fun assert_created_payload(
-    event: &RoyaltyPoolCreatedEvent<SHARE, TEST_CURRENCY>,
+    event: &RoyaltyPoolCreatedEvent<TEST_CURRENCY>,
     pool_id: ID,
     parent_id: ID,
+    issuance_id: ID,
 ) {
-    let (event_pool_id, event_work_id) = royalty_pool::royalty_pool_created_fields_for_testing(
-        event,
-    );
+    let (
+        event_pool_id,
+        event_work_id,
+        event_issuance_id,
+    ) = royalty_pool::royalty_pool_created_fields_for_testing(event);
     assert_eq!(event_pool_id, pool_id);
     assert_eq!(event_work_id, parent_id);
+    assert_eq!(event_issuance_id, issuance_id);
 }
 
-fun assert_stake_created_payload(event: &RoyaltyPoolStakeCreatedEvent<SHARE>, stake_id: ID) {
+fun assert_stake_created_payload(
+    event: &RoyaltyPoolStakeCreatedEvent,
+    stake_id: ID,
+    issuance_id: ID,
+) {
     let (
         event_stake_id,
+        event_issuance_id,
         shares,
     ) = royalty_pool_stake::royalty_pool_stake_created_fields_for_testing(event);
     assert_eq!(event_stake_id, stake_id);
+    assert_eq!(event_issuance_id, issuance_id);
     assert_eq!(shares, 100);
 }
 
@@ -1627,19 +1692,20 @@ fun full_lifecycle_emits_expected_events_with_exact_payloads() {
     let mut scenario = begin();
     let mut parent = object::new(scenario.ctx());
     let parent_id = parent.to_inner();
-    let pool = new_pool<TEST_CURRENCY>(&mut parent);
+    let pool = new_pool<TEST_CURRENCY>(&scenario, &mut parent);
     let pool_id = object::id(&pool);
-    let created = event::events_by_type<RoyaltyPoolCreatedEvent<SHARE, TEST_CURRENCY>>();
+    let issuance_id = pool.issuance_id();
+    let created = event::events_by_type<RoyaltyPoolCreatedEvent<TEST_CURRENCY>>();
     assert_eq!(created.length(), 1);
-    assert_created_payload(&created[0], pool_id, parent_id);
+    assert_created_payload(&created[0], pool_id, parent_id, issuance_id);
     pool.share();
     destroy(parent);
     scenario.next_tx(ALICE);
     let mut s = new_stake(&mut scenario, 100);
     let stake_id = object::id(&s);
-    let stake_created = event::events_by_type<RoyaltyPoolStakeCreatedEvent<SHARE>>();
+    let stake_created = event::events_by_type<RoyaltyPoolStakeCreatedEvent>();
     assert_eq!(stake_created.length(), 1);
-    assert_stake_created_payload(&stake_created[0], stake_id);
+    assert_stake_created_payload(&stake_created[0], stake_id, issuance_id);
     scenario.next_tx(ALICE);
     let mut pool = take_pool(&scenario, pool_id);
     let root = take_root(&scenario);
@@ -1706,13 +1772,15 @@ fun full_lifecycle_emits_expected_events_with_exact_payloads() {
     test_scenario::return_shared(root);
     scenario.next_tx(ALICE);
     let recovered = royalty_pool_stake::destroy(s);
-    let destroyed = event::events_by_type<RoyaltyPoolStakeDestroyedEvent<SHARE>>();
+    let destroyed = event::events_by_type<RoyaltyPoolStakeDestroyedEvent>();
     assert_eq!(destroyed.length(), 1);
     let (
         x_stake_id,
+        x_issuance_id,
         x_shares,
     ) = royalty_pool_stake::royalty_pool_stake_destroyed_fields_for_testing(&destroyed[0]);
     assert_eq!(x_stake_id, stake_id);
+    assert_eq!(x_issuance_id, issuance_id);
     assert_eq!(x_shares, 100);
     destroy(recovered);
     balance::destroy_for_testing(royalty);

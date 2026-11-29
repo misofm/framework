@@ -8,13 +8,9 @@ use royalty_pool::{
     royalty_pool::{Self, RoyaltyPool, RoyaltyPoolStakeUnregisteredEvent},
     royalty_pool_stake::{Self, RoyaltyPoolStake}
 };
+use share::share::{Self, Share};
 use std::{u64, unit_test::{assert_eq, destroy}};
-use sui::{
-    accumulator::{Self, AccumulatorRoot},
-    balance::{Self, Balance},
-    event,
-    test_scenario::{Self, Scenario}
-};
+use sui::{accumulator::{Self, AccumulatorRoot}, balance, event, test_scenario::{Self, Scenario}};
 
 const ALICE: address = @0xA1;
 const P: u256 = 1_000_000_000_000_000_000;
@@ -22,12 +18,12 @@ const SUPPLY: u64 = 100_000_000_000_000;
 const OPS: u64 = 250;
 const MAX_LIVE: u64 = 12;
 
-public struct SHARE() has drop;
 public struct TEST_CURRENCY() has drop;
 
 public struct Model {
     pool_id: ID,
-    stakes: vector<RoyaltyPoolStake<SHARE>>,
+    reserve: Share,
+    stakes: vector<RoyaltyPoolStake>,
     idx_reg: vector<u256>,
     paid: vector<u64>,
     staked_at_fold: u64,
@@ -43,23 +39,19 @@ fun begin(): Scenario {
     sc
 }
 
-fun shares(shares: u64): Balance<SHARE> {
-    balance::create_for_testing<SHARE>(shares)
-}
-
 fun unregister<Currency>(
-    pool: &mut RoyaltyPool<SHARE, Currency>,
-    s: &mut RoyaltyPoolStake<SHARE>,
+    pool: &mut RoyaltyPool<Currency>,
+    s: &mut RoyaltyPoolStake,
     root: &AccumulatorRoot,
 ): u64 {
     balance::destroy_for_testing(pool.unregister_stake(s, root))
 }
 
-fun debt_of(s: &RoyaltyPoolStake<SHARE>, pool_id: ID): u256 {
+fun debt_of(s: &RoyaltyPoolStake, pool_id: ID): u256 {
     s.registration_debt_for_testing(pool_id)
 }
 
-fun check(m: &Model, pool: &RoyaltyPool<SHARE, TEST_CURRENCY>) {
+fun check(m: &Model, pool: &RoyaltyPool<TEST_CURRENCY>) {
     let idx = pool.cumulative_royalty_per_share();
     let mut owed: u256 = 0;
     let mut i = 0u64;
@@ -80,7 +72,7 @@ fun check(m: &Model, pool: &RoyaltyPool<SHARE, TEST_CURRENCY>) {
 
 fun op_deposit(sc: &mut Scenario, m: &mut Model, v: u64) {
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(m.pool_id);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(m.pool_id);
     let index = pool.cumulative_royalty_per_share();
     let remainder = pool.remainder_for_testing();
     pool.deposit(balance::create_for_testing<TEST_CURRENCY>(v));
@@ -99,8 +91,8 @@ fun op_deposit(sc: &mut Scenario, m: &mut Model, v: u64) {
 
 fun op_register(sc: &mut Scenario, m: &mut Model, shares: u64) {
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(m.pool_id);
-    let mut s = royalty_pool_stake::new(shares(shares), sc.ctx());
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(m.pool_id);
+    let mut s = royalty_pool_stake::new(m.reserve.split(shares), sc.ctx());
     let idx = pool.cumulative_royalty_per_share();
     let root = sc.take_shared<AccumulatorRoot>();
     pool.register_stake(&mut s, &root);
@@ -114,7 +106,7 @@ fun op_register(sc: &mut Scenario, m: &mut Model, shares: u64) {
     test_scenario::return_shared(pool);
 }
 
-fun claim_in(pool: &mut RoyaltyPool<SHARE, TEST_CURRENCY>, m: &mut Model, i: u64): u64 {
+fun claim_in(pool: &mut RoyaltyPool<TEST_CURRENCY>, m: &mut Model, i: u64): u64 {
     let expected = pool.pending_royalties(&m.stakes[i]);
     let royalty = pool.claim_royalties(&mut m.stakes[i]);
     let got = royalty.value();
@@ -128,7 +120,7 @@ fun claim_in(pool: &mut RoyaltyPool<SHARE, TEST_CURRENCY>, m: &mut Model, i: u64
 
 fun op_claim(sc: &mut Scenario, m: &mut Model, i: u64) {
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(m.pool_id);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(m.pool_id);
     claim_in(&mut pool, m, i);
     check(m, &pool);
     test_scenario::return_shared(pool);
@@ -136,7 +128,7 @@ fun op_claim(sc: &mut Scenario, m: &mut Model, i: u64) {
 
 fun op_unregister(sc: &mut Scenario, m: &mut Model, i: u64) {
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(m.pool_id);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(m.pool_id);
     let pending = pool.pending_royalties(&m.stakes[i]);
     if (pending % 2 == 1) { claim_in(&mut pool, m, i); };
     let mut s = m.stakes.swap_remove(i);
@@ -161,9 +153,7 @@ fun op_unregister(sc: &mut Scenario, m: &mut Model, i: u64) {
         value,
         balance,
         staked_shares,
-    ) = royalty_pool::royalty_pool_stake_unregistered_fields_for_testing(
-        &unregistered[0],
-    );
+    ) = royalty_pool::royalty_pool_stake_unregistered_fields_for_testing(&unregistered[0]);
     assert_eq!(event_shares, s.value());
     assert_eq!(value, still);
     assert_eq!(balance, pool.balance_value());
@@ -171,7 +161,7 @@ fun op_unregister(sc: &mut Scenario, m: &mut Model, i: u64) {
     m.paid_out = m.paid_out + balance::destroy_for_testing(out);
     test_scenario::return_shared(root);
     m.registered = m.registered - s.value();
-    destroy(royalty_pool_stake::destroy(s));
+    m.reserve.join(royalty_pool_stake::destroy(s));
     check(m, &pool);
     test_scenario::return_shared(pool);
 }
@@ -187,13 +177,10 @@ fun rnd(s: &mut u64): u64 {
 
 fun fuzz(seed: u64) {
     let mut sc = begin();
-    let mut parent = object::new(sc.ctx());
-    let pool = new_pool<TEST_CURRENCY>(&mut parent);
-    let pool_id = object::id(&pool);
-    pool.share();
-    destroy(parent);
+    let (pool_id, reserve) = setup<TEST_CURRENCY>(&mut sc);
     let mut m = Model {
         pool_id,
+        reserve,
         stakes: vector[],
         idx_reg: vector[],
         paid: vector[],
@@ -248,11 +235,13 @@ fun fuzz(seed: u64) {
         op_unregister(&mut sc, &mut m, j);
     };
     sc.next_tx(ALICE);
-    let pool = sc.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(pool_id);
+    let pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(pool_id);
     assert_eq!((pool.balance_value() as u256) * P, (pool.remainder_for_testing() as u256));
     assert_eq!(pool.balance_value(), m.deposited - m.paid_out);
+    assert_eq!(m.reserve.value(), SUPPLY);
     test_scenario::return_shared(pool);
-    let Model { stakes, .. } = m;
+    let Model { reserve, stakes, .. } = m;
+    destroy(reserve);
     stakes.destroy_empty();
     sc.end();
 }
@@ -266,30 +255,28 @@ fun accounting_is_exact_seed_3() { fuzz(0x2545F4914F6CDD1D) }
 
 // === Targeted scenarios ===
 
-fun new_pool<Currency>(parent: &mut UID): RoyaltyPool<SHARE, Currency> {
-    royalty_pool::new_for_testing<SHARE, Currency>(parent)
-}
-
-fun setup<Currency>(sc: &mut Scenario): ID {
+fun setup<Currency>(sc: &mut Scenario): (ID, Share) {
     let mut parent = object::new(sc.ctx());
-    let pool = new_pool<Currency>(&mut parent);
+    let (issuance, reserve) = share::new(&mut parent, SUPPLY, 6);
+    let pool = royalty_pool::new_for_testing<Currency>(&mut parent, &issuance);
     let id = object::id(&pool);
     pool.share();
+    issuance.freeze();
     destroy(parent);
-    id
+    (id, reserve)
 }
 
 #[test]
 fun late_small_registrant_gets_exact_floor() {
     let mut sc = begin();
-    let id = setup<TEST_CURRENCY>(&mut sc);
+    let (id, mut reserve) = setup<TEST_CURRENCY>(&mut sc);
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(id);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(id);
     let root = sc.take_shared<AccumulatorRoot>();
-    let mut b = royalty_pool_stake::new(shares(10), sc.ctx());
+    let mut b = royalty_pool_stake::new(reserve.split(10), sc.ctx());
     pool.register_stake(&mut b, &root);
     pool.deposit(balance::create_for_testing<TEST_CURRENCY>(1));
-    let mut a = royalty_pool_stake::new(shares(1), sc.ctx());
+    let mut a = royalty_pool_stake::new(reserve.split(1), sc.ctx());
     pool.register_stake(&mut a, &root);
     pool.deposit(balance::create_for_testing<TEST_CURRENCY>(20));
     assert_eq!(pool.pending_royalties(&a), 1);
@@ -307,17 +294,18 @@ fun late_small_registrant_gets_exact_floor() {
     destroy(rb);
     destroy(a);
     destroy(b);
+    destroy(reserve);
     sc.end();
 }
 
 #[test]
 fun remainder_accumulates_with_bounded_share_supply() {
     let mut sc = begin();
-    let id = setup<TEST_CURRENCY>(&mut sc);
+    let (id, mut reserve) = setup<TEST_CURRENCY>(&mut sc);
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, TEST_CURRENCY>>(id);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(id);
     let root = sc.take_shared<AccumulatorRoot>();
-    let mut s = royalty_pool_stake::new(shares(SUPPLY - 1), sc.ctx());
+    let mut s = royalty_pool_stake::new(reserve.split(SUPPLY - 1), sc.ctx());
     pool.register_stake(&mut s, &root);
     pool.deposit(balance::create_for_testing<TEST_CURRENCY>(1));
     assert_eq!(pool.cumulative_royalty_per_share(), 10_000);
@@ -332,18 +320,19 @@ fun remainder_accumulates_with_bounded_share_supply() {
     test_scenario::return_shared(root);
     destroy(royalty);
     destroy(royalty_pool_stake::destroy(s));
+    destroy(reserve);
     sc.end();
 }
 
 #[test]
 fun whale_claim_cycles_stay_solvent() {
     let mut sc = begin();
-    let id = setup<u64>(&mut sc);
+    let (id, mut reserve) = setup<u64>(&mut sc);
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, u64>>(id);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<u64>>(id);
     let root = sc.take_shared<AccumulatorRoot>();
-    let mut whale = royalty_pool_stake::new(shares(SUPPLY - 99_999_000), sc.ctx());
-    let mut dust = royalty_pool_stake::new(shares(99_999_000), sc.ctx());
+    let mut whale = royalty_pool_stake::new(reserve.split(SUPPLY - 99_999_000), sc.ctx());
+    let mut dust = royalty_pool_stake::new(reserve.split(99_999_000), sc.ctx());
     pool.register_stake(&mut whale, &root);
     pool.register_stake(&mut dust, &root);
     test_scenario::return_shared(pool);
@@ -353,7 +342,7 @@ fun whale_claim_cycles_stay_solvent() {
     let mut tx = 0u64;
     while (tx < 10) {
         sc.next_tx(ALICE);
-        let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, u64>>(id);
+        let mut pool = sc.take_shared_by_id<RoyaltyPool<u64>>(id);
         let mut i = 0u64;
         while (i < 100) {
             pool.deposit(balance::create_for_testing<u64>(1));
@@ -373,7 +362,7 @@ fun whale_claim_cycles_stay_solvent() {
         tx = tx + 1;
     };
     sc.next_tx(ALICE);
-    let mut pool = sc.take_shared_by_id<RoyaltyPool<SHARE, u64>>(id);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<u64>>(id);
     let root = sc.take_shared<AccumulatorRoot>();
     destroy(pool.claim_royalties(&mut dust));
     assert_eq!(unregister(&mut pool, &mut dust, &root), 0);
@@ -384,5 +373,6 @@ fun whale_claim_cycles_stay_solvent() {
     test_scenario::return_shared(root);
     destroy(whale);
     destroy(dust);
+    destroy(reserve);
     sc.end();
 }
