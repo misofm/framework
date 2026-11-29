@@ -1,6 +1,6 @@
 # royalty_grant
 
-Locks a rights holder's `RoyaltyPoolStake<Share>` and grants part of its royalties to a recipient. The recipient takes `recipient_share` of each sweep until it has been paid `repayment_value`, until the term ends, or both. After that the owner cap's holder takes the stake back. A grant starts pending and binds the owner only once the recipient activates it.
+Locks a rights holder's `RoyaltyPoolStake` and grants part of its royalties to a recipient. The recipient takes `recipient_share` of each sweep until it has been paid `repayment_value`, until the term ends, or both. After that the owner cap's holder takes the stake back. A grant starts pending and binds the owner only once the recipient activates it.
 
 No payment is involved. Uses:
 - **Recouping an off-chain advance**, such as studio costs paid in fiat. The artist creates a grant with the payer as recipient and `repayment_value` set to the costs.
@@ -26,7 +26,7 @@ royalty_grant = { git = "https://github.com/misofm/framework.git", subdir = "roy
 
 ## Objects
 
-- **RoyaltyGrant\<Share, Currency\>** (`key`) holds the stake and the grant's state, and is shared with `share`.
+- **RoyaltyGrant\<Currency\>** (`key`) holds the bound `pool_id`, the stake, and the grant's state, and is shared with `share`.
   - The state is the `owner` and `recipient` payout addresses, `recipient_share` (BPS), the optional `repayment_value` with `repaid_value` (the recipient's progress toward it), the rounding `remainder`, the optional `duration_ms`, `activated_at_ms` (none while pending) and the optional `ends_at_ms` (set at activation, or by `waive`).
   - `Currency` is the one currency the grant covers: the stake is registered only in the work's `Currency` pool, and `repayment_value` is counted in it. Royalties the work earns in other currencies don't reach the grant's stake.
 - **RoyaltyGrantTerms** is a `copy, drop, store` value holding `recipient_share`, `repayment_value` and `duration_ms`. An offer in `royalty_advance` stores the terms of the grant it will create.
@@ -50,11 +50,11 @@ A grant binds the owner only once it is active. Until then the owner can cancel 
 | Function | Who may call | What it does |
 |---|---|---|
 | `new_terms` | anyone | Checks and returns a `RoyaltyGrantTerms`. |
-| `new<Share, Currency>` | whoever holds the stake | Locks the stake, registers it in the `Currency` pool, and returns the pending grant with its owner cap. |
-| `new_active<Share, Currency>` | whoever holds the stake | `new`, then activates the grant now, and returns the grant with both caps. For callers whose `recipient` address the recipient supplied, such as `royalty_advance`. |
+| `new<Currency>` | whoever holds the stake | Locks the stake, registers it in the `Currency` pool, records `pool_id`, and returns the pending grant with its owner cap. |
+| `new_active<Currency>` | whoever holds the stake | `new`, then activates the grant now, and returns the grant with both caps. For callers whose `recipient` address the recipient supplied, such as `royalty_advance`. |
 | `share` | anyone | Shares the grant. |
-| `activate` | the `recipient` address, while pending | Settles the pool, starts the term and returns the recipient cap. |
-| `sweep<Share, Currency>` | anyone | Settles the `Currency` pool, splits the stake's royalties between the recipient and the owner, and returns the value swept. |
+| `activate` | the `recipient` address, while pending | Verifies `pool` matches `pool_id` (`EWrongPool`), settles the pool, starts the term and returns the recipient cap. |
+| `sweep<Currency>` | anyone | Verifies `pool` matches `pool_id` (`EWrongPool`), settles the `Currency` pool, splits the stake's royalties between the recipient and the owner, and returns the value swept. |
 | `buyout` | anyone, while active and not reclaimable | Pays exactly the remaining `repayment_value` to the recipient, which makes the grant reclaimable. |
 | `cancel` | `RoyaltyGrantOwnerCap`, while pending | Deletes the grant and the cap and returns the stake. |
 | `reclaim` | `RoyaltyGrantOwnerCap`, once reclaimable | Deletes the grant and the cap and returns the stake. |
@@ -62,7 +62,7 @@ A grant binds the owner only once it is active. Until then the owner can cancel 
 | `set_owner` | `RoyaltyGrantOwnerCap` | Changes the owner's payout address; a no-op with no event if unchanged. |
 | `set_recipient` | `RoyaltyGrantRecipientCap` | Changes the recipient's payout address; a no-op with no event if unchanged. |
 | `destroy_recipient_cap` | the cap's holder | Deletes the cap. |
-| `stake`, `owner`, `recipient`, `recipient_share`, `repayment_value`, `repaid_value`, `remaining_value`, `duration_ms`, `is_active`, `activated_at_ms`, `ends_at_ms`, `is_reclaimable` | anyone | Views. |
+| `pool_id`, `stake`, `owner`, `recipient`, `recipient_share`, `repayment_value`, `repaid_value`, `remaining_value`, `duration_ms`, `is_active`, `activated_at_ms`, `ends_at_ms`, `is_reclaimable` | anyone | Views. |
 | `derive_owner_cap_address`, `derive_recipient_cap_address`, `royalty_grant_owner_cap_grant_id`, `royalty_grant_recipient_cap_grant_id` | anyone | Where the caps live, and each cap's grant, also callable as `cap.grant_id()`. |
 | `royalty_grant_terms_*` | anyone | The terms' values, also callable as `terms.recipient_share()`, `terms.repayment_value()` and `terms.duration_ms()`. |
 
@@ -107,6 +107,8 @@ A grant binds the owner only once it is active. Until then the owner can cancel 
 | 11 | `ENotActive` | `royalty_grant::royalty_grant` | `buyout` while the grant is pending |
 | 12 | `ENotRecipient` | `royalty_grant::royalty_grant` | `activate` by a sender other than `recipient` |
 | 13 | `EPendingRoyalties` | `royalty_grant::royalty_grant` | `activate` while the stake has unswept royalties |
+| 14 | `EWrongPool` | `royalty_grant::royalty_grant` | `activate` or `sweep` with a pool other than the grant's `pool_id` |
+| 3 | `EWrongIssuance` | `royalty_pool::royalty_pool` | `new` or `new_active` with a stake from another issuance |
 | 2 | `ESharedObjectRelease` | `sui::derived_object` | `cancel` or `reclaim` with a shared owner cap |
 
 ## Flow
@@ -118,7 +120,7 @@ A grant binds the owner only once it is active. Until then the owner can cancel 
 
 ## Events
 
-- `RoyaltyGrantCreatedEvent<Share, Currency> { grant_id, stake_id, pool_id, shares, owner, recipient, recipient_share_bps, repayment_value, duration_ms }`
+- `RoyaltyGrantCreatedEvent<Currency> { grant_id, stake_id, pool_id, shares, owner, recipient, recipient_share_bps, repayment_value, duration_ms }`
 - `RoyaltyGrantActivatedEvent { grant_id, recipient, activated_at_ms, ends_at_ms }`
 - `RoyaltyGrantSweptEvent<Currency> { grant_id, pool_id, recipient, recipient_value, owner, owner_value, repaid_value }`, when a sweep pays anything. `recipient` and `owner` are the addresses paid; `repaid_value` is the total counted toward `repayment_value` after the sweep.
 - `RoyaltyGrantBoughtOutEvent { grant_id, recipient, value }`
@@ -146,6 +148,7 @@ A grant binds the owner only once it is active. Until then the owner can cancel 
 
 ## Integrator notes
 
+- **Pool binding.** `new` stores `pool_id = object::id(pool)`, and both `activate` and `sweep` abort `EWrongPool` on any other pool so a foreign pool can neither bypass `EPendingRoyalties` nor be settled by this grant.
 - **No Clock argument.** `new`, `new_active`, `activate`, `sweep`, `buyout`, `is_reclaimable`, `reclaim` and `waive` read the time with `sui::clock::borrow()`, so callers no longer pass the Clock (`0x6`).
 - **`cancel` and `reclaim` release the owner cap's claim.** They remove the cap's derived-object marker from the grant with `derived_object::release`, which rebates its storage. A shared owner cap (it has `store`, so `transfer::public_share_object` accepts it) can never be released: `cancel` and `reclaim` abort `ESharedObjectRelease` and the stake stays locked for good. Never share the owner cap.
 - **The recipient cap's marker stays on the deleted grant.** `destroy_recipient_cap` has no grant in hand, so after `reclaim` the `RoyaltyGrantRecipientCap`'s derived-object marker is left on the deleted grant's ID.

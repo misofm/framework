@@ -23,12 +23,14 @@ const ENotPending: u64 = 10;
 const ENotActive: u64 = 11;
 const ENotRecipient: u64 = 12;
 const EPendingRoyalties: u64 = 13;
+const EWrongPool: u64 = 14;
 
 // === Structs ===
 
-public struct RoyaltyGrant<phantom Share, phantom Currency> has key {
+public struct RoyaltyGrant<phantom Currency> has key {
     id: UID,
-    stake: RoyaltyPoolStake<Share>,
+    pool_id: ID,
+    stake: RoyaltyPoolStake,
     owner: address,
     recipient: address,
     recipient_share: BPS,
@@ -62,7 +64,7 @@ public struct RoyaltyGrantRecipientCapKey() has copy, drop, store;
 
 // === Events ===
 
-public struct RoyaltyGrantCreatedEvent<phantom Share, phantom Currency> has copy, drop {
+public struct RoyaltyGrantCreatedEvent<phantom Currency> has copy, drop {
     grant_id: ID,
     stake_id: ID,
     pool_id: ID,
@@ -132,17 +134,18 @@ public use fun royalty_grant_terms_duration_ms as RoyaltyGrantTerms.duration_ms;
 
 // === Public Functions ===
 
-public fun new<Share, Currency>(
-    pool: &mut RoyaltyPool<Share, Currency>,
-    mut stake: RoyaltyPoolStake<Share>,
+public fun new<Currency>(
+    pool: &mut RoyaltyPool<Currency>,
+    mut stake: RoyaltyPoolStake,
     owner: address,
     recipient: address,
     terms: RoyaltyGrantTerms,
     root: &AccumulatorRoot,
     ctx: &mut TxContext,
-): (RoyaltyGrant<Share, Currency>, RoyaltyGrantOwnerCap) {
+): (RoyaltyGrant<Currency>, RoyaltyGrantOwnerCap) {
     assert!(stake.pool_ids().is_empty(), EStakeRegistered);
     pool.register_stake(&mut stake, root);
+    let pool_id = object::id(pool);
     let RoyaltyGrantTerms { recipient_share, repayment_value, duration_ms } = terms;
     let mut id = object::new(ctx);
     let grant_id = id.to_inner();
@@ -150,10 +153,10 @@ public fun new<Share, Currency>(
         id: derived_object::claim(&mut id, RoyaltyGrantOwnerCapKey()),
         grant_id,
     };
-    emit(RoyaltyGrantCreatedEvent<Share, Currency> {
+    emit(RoyaltyGrantCreatedEvent<Currency> {
         grant_id,
         stake_id: object::id(&stake),
-        pool_id: object::id(pool),
+        pool_id,
         shares: stake.value(),
         owner,
         recipient,
@@ -163,6 +166,7 @@ public fun new<Share, Currency>(
     });
     let grant = RoyaltyGrant {
         id,
+        pool_id,
         stake,
         owner,
         recipient,
@@ -177,26 +181,27 @@ public fun new<Share, Currency>(
     (grant, owner_cap)
 }
 
-public fun new_active<Share, Currency>(
-    pool: &mut RoyaltyPool<Share, Currency>,
-    stake: RoyaltyPoolStake<Share>,
+public fun new_active<Currency>(
+    pool: &mut RoyaltyPool<Currency>,
+    stake: RoyaltyPoolStake,
     owner: address,
     recipient: address,
     terms: RoyaltyGrantTerms,
     root: &AccumulatorRoot,
     ctx: &mut TxContext,
-): (RoyaltyGrant<Share, Currency>, RoyaltyGrantOwnerCap, RoyaltyGrantRecipientCap) {
+): (RoyaltyGrant<Currency>, RoyaltyGrantOwnerCap, RoyaltyGrantRecipientCap) {
     let (mut grant, owner_cap) = new(pool, stake, owner, recipient, terms, root, ctx);
     let recipient_cap = grant.start();
     (grant, owner_cap, recipient_cap)
 }
 
-public fun activate<Share, Currency>(
-    self: &mut RoyaltyGrant<Share, Currency>,
-    pool: &mut RoyaltyPool<Share, Currency>,
+public fun activate<Currency>(
+    self: &mut RoyaltyGrant<Currency>,
+    pool: &mut RoyaltyPool<Currency>,
     root: &AccumulatorRoot,
     ctx: &mut TxContext,
 ): RoyaltyGrantRecipientCap {
+    assert!(object::id(pool) == self.pool_id, EWrongPool);
     assert!(self.activated_at_ms.is_none(), ENotPending);
     assert!(ctx.sender() == self.recipient, ENotRecipient);
     pool.settle(root);
@@ -204,17 +209,18 @@ public fun activate<Share, Currency>(
     self.start()
 }
 
-public fun share<Share, Currency>(self: RoyaltyGrant<Share, Currency>) {
+public fun share<Currency>(self: RoyaltyGrant<Currency>) {
     transfer::share_object(self);
 }
 
-public fun sweep<Share, Currency>(
-    self: &mut RoyaltyGrant<Share, Currency>,
-    pool: &mut RoyaltyPool<Share, Currency>,
+public fun sweep<Currency>(
+    self: &mut RoyaltyGrant<Currency>,
+    pool: &mut RoyaltyPool<Currency>,
     root: &AccumulatorRoot,
 ): u64 {
-    let grant_id = object::id(self);
     let pool_id = object::id(pool);
+    assert!(pool_id == self.pool_id, EWrongPool);
+    let grant_id = object::id(self);
     pool.settle(root);
     let mut royalties = pool.claim_royalties(&mut self.stake);
     let value = royalties.value();
@@ -242,10 +248,7 @@ public fun sweep<Share, Currency>(
     value
 }
 
-public fun buyout<Share, Currency>(
-    self: &mut RoyaltyGrant<Share, Currency>,
-    payment: Balance<Currency>,
-) {
+public fun buyout<Currency>(self: &mut RoyaltyGrant<Currency>, payment: Balance<Currency>) {
     assert!(self.activated_at_ms.is_some(), ENotActive);
     assert!(!self.is_reclaimable(), EAlreadyReclaimable);
     let value = payment.value();
@@ -281,64 +284,64 @@ public fun new_terms(
 
 // === View Functions ===
 
-public fun stake<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): &RoyaltyPoolStake<Share> {
+public fun pool_id<Currency>(self: &RoyaltyGrant<Currency>): ID {
+    self.pool_id
+}
+
+public fun stake<Currency>(self: &RoyaltyGrant<Currency>): &RoyaltyPoolStake {
     &self.stake
 }
 
-public fun owner<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): address {
+public fun owner<Currency>(self: &RoyaltyGrant<Currency>): address {
     self.owner
 }
 
-public fun recipient<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): address {
+public fun recipient<Currency>(self: &RoyaltyGrant<Currency>): address {
     self.recipient
 }
 
-public fun recipient_share<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): BPS {
+public fun recipient_share<Currency>(self: &RoyaltyGrant<Currency>): BPS {
     self.recipient_share
 }
 
-public fun repayment_value<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): Option<u64> {
+public fun repayment_value<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
     self.repayment_value
 }
 
-public fun repaid_value<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): u64 {
+public fun repaid_value<Currency>(self: &RoyaltyGrant<Currency>): u64 {
     self.repaid_value
 }
 
-public fun remaining_value<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): Option<u64> {
+public fun remaining_value<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
     self.repayment_value.map_ref!(|repayment_value| *repayment_value - self.repaid_value)
 }
 
-public fun duration_ms<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): Option<u64> {
+public fun duration_ms<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
     self.duration_ms
 }
 
-public fun is_active<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): bool {
+public fun is_active<Currency>(self: &RoyaltyGrant<Currency>): bool {
     self.activated_at_ms.is_some()
 }
 
-public fun activated_at_ms<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): Option<u64> {
+public fun activated_at_ms<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
     self.activated_at_ms
 }
 
-public fun ends_at_ms<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): Option<u64> {
+public fun ends_at_ms<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
     self.ends_at_ms
 }
 
-public fun is_reclaimable<Share, Currency>(self: &RoyaltyGrant<Share, Currency>): bool {
+public fun is_reclaimable<Currency>(self: &RoyaltyGrant<Currency>): bool {
     self.repayment_value.is_some_and!(|repayment_value| self.repaid_value == *repayment_value)
         || self.ends_at_ms.is_some_and!(|ends_at_ms| clock::borrow().timestamp_ms() >= *ends_at_ms)
 }
 
-public fun derive_owner_cap_address<Share, Currency>(
-    self: &RoyaltyGrant<Share, Currency>,
-): address {
+public fun derive_owner_cap_address<Currency>(self: &RoyaltyGrant<Currency>): address {
     derived_object::derive_address(object::id(self), RoyaltyGrantOwnerCapKey())
 }
 
-public fun derive_recipient_cap_address<Share, Currency>(
-    self: &RoyaltyGrant<Share, Currency>,
-): address {
+public fun derive_recipient_cap_address<Currency>(self: &RoyaltyGrant<Currency>): address {
     derived_object::derive_address(object::id(self), RoyaltyGrantRecipientCapKey())
 }
 
@@ -364,10 +367,10 @@ public fun royalty_grant_terms_duration_ms(terms: &RoyaltyGrantTerms): Option<u6
 
 // === Admin Functions ===
 
-public fun cancel<Share, Currency>(
-    self: RoyaltyGrant<Share, Currency>,
+public fun cancel<Currency>(
+    self: RoyaltyGrant<Currency>,
     cap: RoyaltyGrantOwnerCap,
-): RoyaltyPoolStake<Share> {
+): RoyaltyPoolStake {
     let grant_id = object::id(&self);
     assert!(cap.grant_id == grant_id, EUnauthorized);
     assert!(self.activated_at_ms.is_none(), ENotPending);
@@ -379,10 +382,10 @@ public fun cancel<Share, Currency>(
     stake
 }
 
-public fun reclaim<Share, Currency>(
-    self: RoyaltyGrant<Share, Currency>,
+public fun reclaim<Currency>(
+    self: RoyaltyGrant<Currency>,
     cap: RoyaltyGrantOwnerCap,
-): RoyaltyPoolStake<Share> {
+): RoyaltyPoolStake {
     let grant_id = object::id(&self);
     assert!(cap.grant_id == grant_id, EUnauthorized);
     assert!(self.is_reclaimable(), ENotReclaimable);
@@ -394,10 +397,7 @@ public fun reclaim<Share, Currency>(
     stake
 }
 
-public fun waive<Share, Currency>(
-    self: &mut RoyaltyGrant<Share, Currency>,
-    cap: &RoyaltyGrantRecipientCap,
-) {
+public fun waive<Currency>(self: &mut RoyaltyGrant<Currency>, cap: &RoyaltyGrantRecipientCap) {
     let grant_id = object::id(self);
     assert!(cap.grant_id == grant_id, EUnauthorized);
     assert!(!self.is_reclaimable(), EAlreadyReclaimable);
@@ -406,8 +406,8 @@ public fun waive<Share, Currency>(
     emit(RoyaltyGrantWaivedEvent { grant_id, ends_at_ms });
 }
 
-public fun set_owner<Share, Currency>(
-    self: &mut RoyaltyGrant<Share, Currency>,
+public fun set_owner<Currency>(
+    self: &mut RoyaltyGrant<Currency>,
     cap: &RoyaltyGrantOwnerCap,
     owner: address,
 ) {
@@ -418,8 +418,8 @@ public fun set_owner<Share, Currency>(
     emit(RoyaltyGrantOwnerSetEvent { grant_id, owner });
 }
 
-public fun set_recipient<Share, Currency>(
-    self: &mut RoyaltyGrant<Share, Currency>,
+public fun set_recipient<Currency>(
+    self: &mut RoyaltyGrant<Currency>,
     cap: &RoyaltyGrantRecipientCap,
     recipient: address,
 ) {
@@ -432,7 +432,7 @@ public fun set_recipient<Share, Currency>(
 
 // === Private Functions ===
 
-fun start<Share, Currency>(self: &mut RoyaltyGrant<Share, Currency>): RoyaltyGrantRecipientCap {
+fun start<Currency>(self: &mut RoyaltyGrant<Currency>): RoyaltyGrantRecipientCap {
     let now = clock::borrow().timestamp_ms();
     let ends_at_ms = self.duration_ms.map!(|duration_ms| now.saturating_add(duration_ms));
     self.activated_at_ms = option::some(now);
@@ -450,7 +450,7 @@ fun start<Share, Currency>(self: &mut RoyaltyGrant<Share, Currency>): RoyaltyGra
     }
 }
 
-fun accrue<Share, Currency>(self: &mut RoyaltyGrant<Share, Currency>, value: u64): u64 {
+fun accrue<Currency>(self: &mut RoyaltyGrant<Currency>, value: u64): u64 {
     let denominator = bps::max().value() as u128;
     let numerator =
         (value as u128) * (self.recipient_share.value() as u128) + (self.remainder as u128);
@@ -471,8 +471,8 @@ public fun derive_recipient_cap_address_for_testing(grant_id: ID): address {
 }
 
 #[test_only]
-public fun royalty_grant_created_fields_for_testing<Share, Currency>(
-    event: &RoyaltyGrantCreatedEvent<Share, Currency>,
+public fun royalty_grant_created_fields_for_testing<Currency>(
+    event: &RoyaltyGrantCreatedEvent<Currency>,
 ): (ID, ID, ID, u64, address, address, u16, Option<u64>, Option<u64>) {
     (
         event.grant_id,

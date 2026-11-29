@@ -22,6 +22,7 @@ use royalty_grant::royalty_grant::{
     RoyaltyGrantRecipientSetEvent,
 };
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool}, royalty_pool_stake::{Self, RoyaltyPoolStake}};
+use share::share::{Self, Issuance, Share};
 use std::unit_test::{assert_eq, destroy};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
@@ -51,8 +52,14 @@ const REPAYMENT_VALUE: u64 = 1_000;
 const FULL: u16 = 10_000;
 const HALF: u16 = 5_000;
 
-public struct SHARE() has drop;
+const SUPPLY: u64 = 100_000_000_000_000;
+
 public struct CURRENCY() has drop;
+
+public struct ShareSupply has key {
+    id: UID,
+    shares: Share,
+}
 public struct OTHER_CURRENCY() has drop;
 
 // === Helpers ===
@@ -60,6 +67,11 @@ public struct OTHER_CURRENCY() has drop;
 fun begin(): Scenario {
     let mut scenario = test_scenario::begin(@0x0);
     accumulator::create_for_testing(scenario.ctx());
+    let mut issuer = object::new(scenario.ctx());
+    let (issuance, shares) = share::new(&mut issuer, SUPPLY, 6);
+    issuance.freeze();
+    destroy(issuer);
+    transfer::share_object(ShareSupply { id: object::new(scenario.ctx()), shares });
     scenario.next_tx(OWNER);
     scenario
 }
@@ -79,11 +91,11 @@ fun next_ms(): u64 {
     clock::borrow().timestamp_ms() + 1
 }
 
-fun take_grant(scenario: &Scenario, grant_id: ID): RoyaltyGrant<SHARE, CURRENCY> {
+fun take_grant(scenario: &Scenario, grant_id: ID): RoyaltyGrant<CURRENCY> {
     scenario.take_shared_by_id(grant_id)
 }
 
-fun take_pool<Currency>(scenario: &Scenario, pool_id: ID): RoyaltyPool<SHARE, Currency> {
+fun take_pool<Currency>(scenario: &Scenario, pool_id: ID): RoyaltyPool<Currency> {
     scenario.take_shared_by_id(pool_id)
 }
 
@@ -91,8 +103,11 @@ fun payment(value: u64): Balance<CURRENCY> {
     balance::create_for_testing<CURRENCY>(value)
 }
 
-fun new_stake(scenario: &mut Scenario, shares: u64): RoyaltyPoolStake<SHARE> {
-    royalty_pool_stake::new(balance::create_for_testing<SHARE>(shares), scenario.ctx())
+fun new_stake(scenario: &mut Scenario, shares: u64): RoyaltyPoolStake {
+    let mut supply = scenario.take_shared<ShareSupply>();
+    let out = supply.shares.split(shares);
+    test_scenario::return_shared(supply);
+    royalty_pool_stake::new(out, scenario.ctx())
 }
 
 fun terms(
@@ -120,9 +135,11 @@ fun recipient_cap(scenario: &Scenario, holder: address, grant_id: ID): RoyaltyGr
 fun new_pool<Currency>(scenario: &mut Scenario): ID {
     scenario.next_tx(STRANGER);
     let mut parent = object::new(scenario.ctx());
-    let pool = royalty_pool::new_for_testing<SHARE, Currency>(&mut parent);
+    let issuance = scenario.take_immutable<Issuance>();
+    let pool = royalty_pool::new_for_testing<Currency>(&mut parent, &issuance);
     let pool_id = object::id(&pool);
     pool.share();
+    test_scenario::return_immutable(issuance);
     destroy(parent);
     pool_id
 }
@@ -168,7 +185,7 @@ fun grant_in(
 
 fun activate_in_tx(
     scenario: &mut Scenario,
-    grant: &mut RoyaltyGrant<SHARE, CURRENCY>,
+    grant: &mut RoyaltyGrant<CURRENCY>,
     pool_id: ID,
 ): RoyaltyGrantRecipientCap {
     let mut pool = take_pool<CURRENCY>(scenario, pool_id);
@@ -257,7 +274,7 @@ fun pending_royalties(scenario: &mut Scenario, grant_id: ID, pool_id: ID): u64 {
     value
 }
 
-fun sweep_in_tx(scenario: &mut Scenario, grant: &mut RoyaltyGrant<SHARE, CURRENCY>, pool_id: ID) {
+fun sweep_in_tx(scenario: &mut Scenario, grant: &mut RoyaltyGrant<CURRENCY>, pool_id: ID) {
     let mut pool = take_pool<CURRENCY>(scenario, pool_id);
     let root = take_root(scenario);
     let before = event::events_by_type<RoyaltyGrantSweptEvent<CURRENCY>>().length();
@@ -483,7 +500,7 @@ fun new_registers_stake_stores_fields_and_returns_owner_cap() {
     );
     transfer::public_transfer(owner_cap, OWNER);
     grant.share();
-    let created = event::events_by_type<RoyaltyGrantCreatedEvent<SHARE, CURRENCY>>();
+    let created = event::events_by_type<RoyaltyGrantCreatedEvent<CURRENCY>>();
     assert_eq!(created.length(), 1);
     let (
         event_grant_id,
@@ -597,7 +614,7 @@ fun unregister_then_grant_keeps_pre_grant_royalties_with_owner() {
     deposit(&mut scenario, pool_id, 400);
     scenario.next_tx(OWNER);
     let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
-    let mut stake = scenario.take_from_sender<RoyaltyPoolStake<SHARE>>();
+    let mut stake = scenario.take_from_sender<RoyaltyPoolStake>();
     let root = take_root(&scenario);
     pool.unregister_stake(&mut stake, &root).send_funds(OWNER);
     let (grant, owner_cap) = royalty_grant::new(
@@ -777,7 +794,7 @@ fun new_active_returns_an_active_grant_and_the_recipient_cap() {
     assert_eq!(owner_cap.grant_id(), grant_id);
     assert_eq!(recipient_cap.grant_id(), grant_id);
     assert_eq!(object::id_address(&recipient_cap), grant.derive_recipient_cap_address());
-    assert_eq!(event::events_by_type<RoyaltyGrantCreatedEvent<SHARE, CURRENCY>>().length(), 1);
+    assert_eq!(event::events_by_type<RoyaltyGrantCreatedEvent<CURRENCY>>().length(), 1);
     assert_eq!(event::events_by_type<RoyaltyGrantActivatedEvent>().length(), 1);
     transfer::public_transfer(owner_cap, OWNER);
     royalty_grant::destroy_recipient_cap(recipient_cap);
@@ -792,7 +809,7 @@ fun share_makes_the_grant_a_shared_object() {
     let mut scenario = begin();
     let (grant_id, _) = recoup(&mut scenario);
     scenario.next_tx(OWNER);
-    assert!(test_scenario::has_most_recent_shared<RoyaltyGrant<SHARE, CURRENCY>>());
+    assert!(test_scenario::has_most_recent_shared<RoyaltyGrant<CURRENCY>>());
     let grant = take_grant(&scenario, grant_id);
     let owner_cap = owner_cap(&scenario, OWNER, grant_id);
     assert_eq!(object::id_address(&owner_cap), grant.derive_owner_cap_address());
@@ -1264,8 +1281,8 @@ fun reclaim_returns_the_stake_and_deletes_the_grant() {
     let effects = scenario.next_tx(OWNER);
     assert!(effects.deleted().contains(&grant_id));
     assert!(effects.deleted().contains(&owner_cap_id));
-    assert!(!test_scenario::has_most_recent_shared<RoyaltyGrant<SHARE, CURRENCY>>());
-    let stake = scenario.take_from_sender_by_id<RoyaltyPoolStake<SHARE>>(stake_id);
+    assert!(!test_scenario::has_most_recent_shared<RoyaltyGrant<CURRENCY>>());
+    let stake = scenario.take_from_sender_by_id<RoyaltyPoolStake>(stake_id);
     let pool = take_pool<CURRENCY>(&scenario, pool_id);
     assert_eq!(pool.staked_shares(), SHARES);
     scenario.return_to_sender(stake);
@@ -1449,4 +1466,103 @@ fun another_grants_recipient_cap_cannot_set_recipient() {
     let cap = recipient_cap(&scenario, RECIPIENT, other_grant_id);
     grant.set_recipient(&cap, STRANGER);
     abort
+}
+
+// === Security: pool and issuance binding ===
+
+#[test]
+fun grant_exposes_its_pool_id() {
+    let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let grant_id = grant_in(
+        &mut scenario,
+        pool_id,
+        HALF,
+        option::some(REPAYMENT_VALUE),
+        option::none(),
+    );
+    scenario.next_tx(STRANGER);
+    let grant = take_grant(&scenario, grant_id);
+    assert_eq!(grant.pool_id(), pool_id);
+    test_scenario::return_shared(grant);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = royalty_grant::EWrongPool)]
+fun activate_with_another_pool_aborts() {
+    let mut scenario = begin();
+    let pool_a = new_pool<CURRENCY>(&mut scenario);
+    let pool_b = new_pool<CURRENCY>(&mut scenario);
+    let grant_id = grant_in(
+        &mut scenario,
+        pool_a,
+        HALF,
+        option::some(REPAYMENT_VALUE),
+        option::none(),
+    );
+    scenario.next_tx(STRANGER);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_a);
+    pool.deposit(payment(ROYALTY_VALUE));
+    test_scenario::return_shared(pool);
+    scenario.next_tx(RECIPIENT);
+    let mut grant = take_grant(&scenario, grant_id);
+    let mut foreign_pool = take_pool<CURRENCY>(&scenario, pool_b);
+    let root = take_root(&scenario);
+    let cap = grant.activate(&mut foreign_pool, &root, scenario.ctx());
+    destroy(cap);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(foreign_pool);
+    test_scenario::return_shared(grant);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = royalty_grant::EWrongPool)]
+fun sweep_with_another_pool_aborts() {
+    let mut scenario = begin();
+    let pool_a = new_pool<CURRENCY>(&mut scenario);
+    let pool_b = new_pool<CURRENCY>(&mut scenario);
+    let grant_id = grant_in(
+        &mut scenario,
+        pool_a,
+        HALF,
+        option::some(REPAYMENT_VALUE),
+        option::none(),
+    );
+    scenario.next_tx(STRANGER);
+    let mut grant = take_grant(&scenario, grant_id);
+    let mut foreign_pool = take_pool<CURRENCY>(&scenario, pool_b);
+    let root = take_root(&scenario);
+    grant.sweep(&mut foreign_pool, &root);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(foreign_pool);
+    test_scenario::return_shared(grant);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = royalty_pool::EWrongIssuance)]
+fun new_with_stake_of_another_issuance_aborts() {
+    let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    scenario.next_tx(OWNER);
+    let mut other_parent = object::new(scenario.ctx());
+    let (other_issuance, other_shares) = share::new(&mut other_parent, SUPPLY, 6);
+    let foreign_stake = royalty_pool_stake::new(other_shares, scenario.ctx());
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
+    let (grant, owner_cap) = royalty_grant::new(
+        &mut pool,
+        foreign_stake,
+        OWNER,
+        RECIPIENT,
+        terms(HALF, option::some(REPAYMENT_VALUE), option::none()),
+        &root,
+        scenario.ctx(),
+    );
+    destroy(grant);
+    destroy(owner_cap);
+    destroy(other_issuance);
+    destroy(other_parent);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
+    scenario.end();
 }
