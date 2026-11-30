@@ -113,7 +113,7 @@ registration events.
   attested master and its `Pcm`. This pins those generations.
 - [`enclave`](../enclave), by local path: the policy and signature checks.
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `430424a678f2387090850417eacbaa1bb46d1fb7`: `Recording` and
+  `229bc79664adb09a5ed77c74b77d170a30285c3c`: `Recording` and
   `RecordingAdminCap`.
 - [`ori`](https://github.com/unconfirmedlabs/ori) (`move` subdirectory) at
   `a3a134ae69a4861030a05ae22f21e67a7b91faf9`: `WalrusBlob` and
@@ -175,14 +175,16 @@ This package has not been audited.
 
 ## Deployments
 
-Testnet `0x2b6d8a371ad2e7c46ebaa356562640f776fb9e64a69a5798faed993028addded`
-(tx `7MXA9gmhC4ZLiCWF4kn63ZP6StemSHzrn9mYJ5RkRYAh`). Its shared
+Testnet `0x8b2eeb3c361b87a4d5895feabaf3b0aaa995d231c0fab78c4238dbc1a44dba9f`
+(tx `4RXbZC7g46PwfMgAHCeGL6EfUDEEAPRdcTTZsLSyF6Um`). Its shared
 `EnclavePolicy<AUDIO_TRANSCODER>` is
-`0x5c2944050c4ecc3525c5d44f8e028d4a401a11b1fe92a3f9fb03d1af674eca2b`, created
+`0x9694d176aeb8bb93b2585b85617f18b932a8f6e1fc30b57ed910625ff5fea1f2`, created
 at version 0 with its PCRs unset. Its `EnclavePolicyAdminCap` is
-`0x0fe8d93507bfa503c8bafc09c4da00ba94775a917f090069e78deb99030a655b`,
-forwarded to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8`.
-The first generation stays published on testnet at
+`0xdca6a8fba378fe2e8186b42985b3d82f724996bc092fe80fb383988d217ff163`,
+forwarded to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8`
+(tx `4RXSKtRRHS35M8s5amLWvmQqzJHXFd5YgK8Ca6xXRiKW`). Prior testnet generations
+stay published at
+`0x2b6d8a371ad2e7c46ebaa356562640f776fb9e64a69a5798faed993028addded` and
 `0xe3311902951e77db5a8260c7e5060f5f183af164f4af2bfa65c39fc6a37e0535`. Mainnet `0x4c62677c4946cc0c2c6d33faad4bc4c293011728947343aa7f34b5b0065be51f`
 (tx `EpKYiosubKzhZAiUZnYHasQ2vV3sPmko8bsgWyaH8qAP`). Its shared policy is
 `0xcc0e5daec62efa6243a9cb50676b6f04310355c1d29bdabaf0115e724eb0e70e`, at

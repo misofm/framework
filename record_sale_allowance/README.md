@@ -76,8 +76,9 @@ From the packages it calls, in the order `purchase` reaches them:
 - `record_sale` (local): the sale `purchase` buys through.
 - `record` (local): `Pressing`.
 - `release_license` (local): `ReleaseLicense`.
-- `miso_music` (local `../../music-protocol` until the new `music-protocol`
-  generation is published, matching `record_sale`): `Release`.
+- `miso_music` (Git, `misofm/music-protocol` at
+  `229bc79664adb09a5ed77c74b77d170a30285c3c`, the revision `record_sale` pins):
+  `Release`.
 - `bps` (Git, `unconfirmedlabs/bps` at
   `4ca1972a67d35c972ca567de7b08315e3778e52b`, test mode only): the test
   license's splits.

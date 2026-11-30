@@ -12,8 +12,8 @@ build-config = { flavor = "sui", edition = "2024" }
 
 [published.testnet]
 chain-id = "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD"
-published-at = "0xb6941bc576c869c1fb11c5f21098d96390cffb82fc25f48d8c7f4cd2ba2c812b"
-original-id = "0xb6941bc576c869c1fb11c5f21098d96390cffb82fc25f48d8c7f4cd2ba2c812b"
+published-at = "0xe2ce3d85cdbc7a372603b55e7e3994fe4c6d7584ff6f8119df0c9241772288a8"
+original-id = "0xe2ce3d85cdbc7a372603b55e7e3994fe4c6d7584ff6f8119df0c9241772288a8"
 version = 1
-toolchain-version = "1.82.2"
+toolchain-version = "1.84.1"
 build-config = { flavor = "sui", edition = "2024" }

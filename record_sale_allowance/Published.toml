@@ -9,3 +9,11 @@ original-id = "0x3622a76efc6f1f3307ac0562424ea7bcf5de7a154d83ba74300a3743590595c
 version = 1
 toolchain-version = "1.84.1"
 build-config = { flavor = "sui", edition = "2024" }
+
+[published.testnet]
+chain-id = "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD"
+published-at = "0xe2ccdde9ae2e915d9aa84d17125d83b28071003b1b6a42c5997da1c066ae9f2f"
+original-id = "0xe2ccdde9ae2e915d9aa84d17125d83b28071003b1b6a42c5997da1c066ae9f2f"
+version = 1
+toolchain-version = "1.84.1"
+build-config = { flavor = "sui", edition = "2024" }
