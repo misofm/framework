@@ -6,6 +6,6 @@ authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 
 [dependencies]
 audio = { local = "../audio" }
-miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "229bc79664adb09a5ed77c74b77d170a30285c3c" }
+miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "824594399a0c0f7de15e96800bbcbbb3427be6d2" }
 ori = { git = "https://github.com/unconfirmedlabs/ori.git", subdir = "move", rev = "a3a134ae69a4861030a05ae22f21e67a7b91faf9" }
 recording_master = { local = "../recording_master" }

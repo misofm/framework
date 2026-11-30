@@ -4,6 +4,36 @@
 [move]
 version = 4
 
+[pinned.mainnet.MoveStdlib]
+source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/move-stdlib", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
+use_environment = "mainnet"
+manifest_digest = "C4FE4C91DE74CBF223B2E380AE40F592177D21870DC2D7EB6227D2D694E05363"
+deps = {}
+
+[pinned.mainnet.Sui]
+source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/sui-framework", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
+use_environment = "mainnet"
+manifest_digest = "CD547CB1ACCE0880C835DAED2D8FFCB91D56C833AE5240D3AA5B918398263195"
+deps = { MoveStdlib = "MoveStdlib" }
+
+[pinned.mainnet.language_code]
+source = { git = "https://github.com/unconfirmedlabs/language_code.git", subdir = ".", rev = "0b317ca1e9122c75440e4d2c801079feb4b7a366" }
+use_environment = "mainnet"
+manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
+deps = { std = "MoveStdlib", sui = "Sui" }
+
+[pinned.mainnet.miso_music]
+source = { git = "https://github.com/misofm/music-protocol.git", subdir = ".", rev = "824594399a0c0f7de15e96800bbcbbb3427be6d2" }
+use_environment = "mainnet"
+manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
+deps = { std = "MoveStdlib", sui = "Sui" }
+
+[pinned.mainnet.recording_language]
+source = { root = true }
+use_environment = "mainnet"
+manifest_digest = "9879657072342165929FFE500CC7CACD219A5EEB9D000C97D8C84CB9242BF4E9"
+deps = { language_code = "language_code", miso_music = "miso_music", std = "MoveStdlib", sui = "Sui" }
+
 [pinned.testnet.MoveStdlib]
 source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/move-stdlib", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
 use_environment = "testnet"
@@ -23,7 +53,7 @@ manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332
 deps = { std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.miso_music]
-source = { git = "https://github.com/misofm/music-protocol.git", subdir = ".", rev = "229bc79664adb09a5ed77c74b77d170a30285c3c" }
+source = { git = "https://github.com/misofm/music-protocol.git", subdir = ".", rev = "824594399a0c0f7de15e96800bbcbbb3427be6d2" }
 use_environment = "testnet"
 manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
 deps = { std = "MoveStdlib", sui = "Sui" }
@@ -31,5 +61,5 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.testnet.recording_language]
 source = { root = true }
 use_environment = "testnet"
-manifest_digest = "AED0088D7D3FED05170465780EC50228E49A9F0CBCB125397F97A7F23BF71079"
+manifest_digest = "3B3A61B47024F22987B0E9181A0E81BBC94A86E2F8F7A790E91168226CE17E42"
 deps = { language_code = "language_code", miso_music = "miso_music", std = "MoveStdlib", sui = "Sui" }
