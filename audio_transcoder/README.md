@@ -113,7 +113,7 @@ registration events.
   attested master and its `Pcm`. This pins those generations.
 - [`enclave`](../enclave), by local path: the policy and signature checks.
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `229bc79664adb09a5ed77c74b77d170a30285c3c`: `Recording` and
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2`: `Recording` and
   `RecordingAdminCap`.
 - [`ori`](https://github.com/unconfirmedlabs/ori) (`move` subdirectory) at
   `a3a134ae69a4861030a05ae22f21e67a7b91faf9`: `WalrusBlob` and
@@ -185,12 +185,15 @@ forwarded to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8
 (tx `4RXSKtRRHS35M8s5amLWvmQqzJHXFd5YgK8Ca6xXRiKW`). Prior testnet generations
 stay published at
 `0x2b6d8a371ad2e7c46ebaa356562640f776fb9e64a69a5798faed993028addded` and
-`0xe3311902951e77db5a8260c7e5060f5f183af164f4af2bfa65c39fc6a37e0535`. Mainnet `0x4c62677c4946cc0c2c6d33faad4bc4c293011728947343aa7f34b5b0065be51f`
-(tx `EpKYiosubKzhZAiUZnYHasQ2vV3sPmko8bsgWyaH8qAP`). Its shared policy is
-`0xcc0e5daec62efa6243a9cb50676b6f04310355c1d29bdabaf0115e724eb0e70e`, at
+`0xe3311902951e77db5a8260c7e5060f5f183af164f4af2bfa65c39fc6a37e0535`. Mainnet `0xf5c5cd917db9008818bdcc40a6284627526a76c92e66fd810e7fa3491a1dc23e`
+(tx `7zZEWAyNWks1CU2a7hJnv4vpnaZUSAGiBUyNNCWuyGsG`). Its shared policy is
+`0xf322d9e17150252f15ac37c18fec077dedcfd61fd0f62799b27d9e3cfa2ba7eb`, at
 version 0 with its PCRs unset. Its cap is
-`0x8065ec73ce62133e61d40a1af87d107ea1cd2546262c822aafa1ea5ba65457c6`,
-forwarded to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8`.
+`0x4e2e7b4143a56757e810edbaa5274b1cc6dc5752fd81e376f4104f460bec0eaa`,
+forwarded to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8`
+(tx `7HVzZybbwtVTEn4yFZc8tQ77Fe7S15yCptwKviWhjvZS`). The prior mainnet generation
+stays published at
+`0x4c62677c4946cc0c2c6d33faad4bc4c293011728947343aa7f34b5b0065be51f`.
 
 ## License
 

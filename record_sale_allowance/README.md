@@ -77,7 +77,7 @@ From the packages it calls, in the order `purchase` reaches them:
 - `record` (local): `Pressing`.
 - `release_license` (local): `ReleaseLicense`.
 - `miso_music` (Git, `misofm/music-protocol` at
-  `229bc79664adb09a5ed77c74b77d170a30285c3c`, the revision `record_sale` pins):
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2`, the revision `record_sale` pins):
   `Release`.
 - `bps` (Git, `unconfirmedlabs/bps` at
   `4ca1972a67d35c972ca567de7b08315e3778e52b`, test mode only): the test
