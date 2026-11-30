@@ -115,10 +115,10 @@ public fun new(
     edition: u16,
     max_supply: u32,
 ): (Pressing, PressingAdminCap) {
+    let release_uid = release.uid_mut(release_cap);
     assert!(edition > 0, EZeroEdition);
     assert!(max_supply > 0, EZeroMaxSupply);
-    let release_id = object::id(release);
-    let release_uid = release.uid_mut(release_cap);
+    let release_id = release_uid.to_inner();
     assert!(
         edition == 1 || derived_object::exists(release_uid, PressingKey(edition - 1)),
         EPreviousEditionNotFound,

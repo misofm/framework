@@ -834,6 +834,46 @@ fun withdraw_wrong_composition_cap_aborts() {
 }
 
 #[test, expected_failure(abort_code = recording_revenue_share::EUnauthorized)]
+fun withdraw_wrong_composition_cap_after_withdrawn_aborts_unauthorized() {
+    let mut ts = begin();
+    let (composition_id, composer_cap_id) = compose(&mut ts, 2_000);
+    let (_, other_composer_cap_id) = compose(&mut ts, 2_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
+    ts.next_tx(COMPOSER);
+    let cap = ts.take_from_sender_by_id<CompositionAdminCap>(composer_cap_id);
+    let wrong_cap = ts.take_from_sender_by_id<CompositionAdminCap>(other_composer_cap_id);
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
+        revenue_share_id(recording_id),
+    );
+    destroy(revenue_share.withdraw(&cap));
+    destroy(revenue_share.withdraw(&wrong_cap));
+    abort
+}
+
+#[test]
+fun sweep_with_another_recordings_pool_returns_zero() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 2_000);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
+    let (other_recording_id, _, _) = record_and_share(&mut ts, composition_id, 2_000);
+    ts.next_tx(STRANGER);
+    let mut other_pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(other_recording_id));
+    other_pool.deposit(balance::create_for_testing<USD>(1_000));
+    let mut revenue_share = ts.take_shared_by_id<RecordingRevenueShare>(
+        revenue_share_id(recording_id),
+    );
+    assert_eq!(swept(&mut ts, &mut revenue_share, &mut other_pool), 0);
+    assert!(
+        events_by_type<recording_revenue_share::RecordingRevenueShareSweptEvent<USD>>().is_empty(),
+    );
+    assert_eq!(revenue_share.recording_id(), recording_id);
+    assert!(other_recording_id != recording_id);
+    test_scenario::return_shared(other_pool);
+    test_scenario::return_shared(revenue_share);
+    ts.end();
+}
+
+#[test, expected_failure(abort_code = recording_revenue_share::EUnauthorized)]
 fun set_rate_wrong_composition_cap_aborts() {
     let mut ts = begin();
     let (composition_id, _) = compose(&mut ts, 2_000);

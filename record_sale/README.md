@@ -116,7 +116,7 @@ after that pool settles. A `Release` other than the Pressing's aborts with
 
 | Code | Name | Raised by |
 |---|---|---|
-| 0 | `EWrongRelease` | `purchase`, `authorize`: the Release is not the Pressing's |
+| 0 | `EWrongRelease` | `purchase`, `authorize`: the Release is not the Pressing's, or (`purchase`) the license is not the Release's |
 | 1 | `EWrongPayment` | `purchase`: the payment is not exactly the price |
 | 2 | `ENoLicense` | `authorize`: the Release has no `release_license` license |
 | 3 | `ENotAuthorized` | `purchase`: the license is not `Authorized` |
@@ -128,7 +128,7 @@ after that pool settles. A `Release` other than the Pressing's aborts with
 
 A foreign `PressingAdminCap` (checked first by `authorize` and `update`), a second `authorize`, a revoked sale and a sold-out
 Pressing abort in `record` (`EUnauthorized`, `EDistributorAlreadyAuthorized`,
-`EDistributorNotAuthorized`, `EMaxSupplyReached`); a license for another Release aborts in `release_license`.
+`EDistributorNotAuthorized`, `EMaxSupplyReached`).
 
 ## Witness authority
 

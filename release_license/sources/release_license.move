@@ -155,6 +155,7 @@ public fun receive_and_forward<Currency>(
     release: &Release,
     coins: vector<Receiving<Coin<Currency>>>,
 ): u64 {
+    assert!(object::id(release) == self.release_id, EWrongRelease);
     let revenue = hikida::receive_coins_as_balance(&mut self.id, coins);
     let value = revenue.value();
     forward(self, release, revenue);
@@ -203,10 +204,10 @@ public fun has_release_authorization(recording: &Recording, release_id: ID): boo
 
 public fun new(release: &mut Release, cap: &ReleaseAdminCap, splits: vector<BPS>): ReleaseLicense {
     let release_id = object::id(release);
+    let id = derived_object::claim(release.uid_mut(cap), ReleaseLicenseKey());
     assert_splits(&splits, release.recording_ids().length());
-    let uid = release.uid_mut(cap);
     let license = ReleaseLicense {
-        id: derived_object::claim(uid, ReleaseLicenseKey()),
+        id,
         state: ReleaseLicenseState::Authorizing { authorized_recording_count: 0 },
         release_id,
         splits,

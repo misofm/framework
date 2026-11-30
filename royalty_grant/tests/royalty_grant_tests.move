@@ -1069,6 +1069,21 @@ fun buyout_rejects_a_reclaimable_grant() {
     abort
 }
 
+#[test, expected_failure(abort_code = royalty_grant::EAlreadyReclaimable)]
+fun buyout_rejects_a_grant_after_term_end() {
+    let mut scenario = begin();
+    let (grant_id, _) = granted(
+        &mut scenario,
+        FULL,
+        option::some(REPAYMENT_VALUE),
+        option::some(DURATION),
+    );
+    next_at(&mut scenario, STRANGER, NOW + DURATION);
+    let mut grant = take_grant(&scenario, grant_id);
+    grant.buyout(payment(REPAYMENT_VALUE));
+    abort
+}
+
 #[test, expected_failure(abort_code = royalty_grant::EWrongBuyout)]
 fun buyout_rejects_too_little() {
     let mut scenario = begin();
@@ -1457,6 +1472,18 @@ fun another_grants_owner_cap_cannot_set_owner() {
 }
 
 #[test, expected_failure(abort_code = royalty_grant::EUnauthorized)]
+fun another_grants_owner_cap_cannot_set_owner_to_same_address() {
+    let mut scenario = begin();
+    let (grant_id, _) = recoup(&mut scenario);
+    let (other_grant_id, _) = recoup(&mut scenario);
+    scenario.next_tx(OWNER);
+    let mut grant = take_grant(&scenario, grant_id);
+    let cap = owner_cap(&scenario, OWNER, other_grant_id);
+    grant.set_owner(&cap, OWNER);
+    abort
+}
+
+#[test, expected_failure(abort_code = royalty_grant::EUnauthorized)]
 fun another_grants_recipient_cap_cannot_set_recipient() {
     let mut scenario = begin();
     let (grant_id, _) = recoup(&mut scenario);
@@ -1465,6 +1492,18 @@ fun another_grants_recipient_cap_cannot_set_recipient() {
     let mut grant = take_grant(&scenario, grant_id);
     let cap = recipient_cap(&scenario, RECIPIENT, other_grant_id);
     grant.set_recipient(&cap, STRANGER);
+    abort
+}
+
+#[test, expected_failure(abort_code = royalty_grant::EUnauthorized)]
+fun another_grants_recipient_cap_cannot_set_recipient_to_same_address() {
+    let mut scenario = begin();
+    let (grant_id, _) = recoup(&mut scenario);
+    let (other_grant_id, _) = recoup(&mut scenario);
+    scenario.next_tx(RECIPIENT);
+    let mut grant = take_grant(&scenario, grant_id);
+    let cap = recipient_cap(&scenario, RECIPIENT, other_grant_id);
+    grant.set_recipient(&cap, RECIPIENT);
     abort
 }
 

@@ -290,6 +290,34 @@ fun purchase_rejects_a_different_release() {
     cleanup(pressing, cap, release, release_cap, license);
 }
 
+#[test, expected_failure(abort_code = sale::EWrongRelease)]
+fun purchase_rejects_a_different_releases_license() {
+    let mut ctx = tx_context::dummy();
+    let (release, release_cap, license) = new_release(&mut ctx);
+    let (other, other_cap, other_license) = new_release(&mut ctx);
+    let (mut pressing, cap) = new_sale(&release, 100, 10, &mut ctx);
+    let record = sale::purchase(&mut pressing, &release, &other_license, payment<USD>(10));
+    record.destroy();
+    destroy(other);
+    destroy(other_cap);
+    destroy(other_license);
+    cleanup(pressing, cap, release, release_cap, license);
+}
+
+#[test, expected_failure(abort_code = sale::EWrongRelease)]
+fun free_sale_purchase_rejects_a_different_releases_license() {
+    let mut ctx = tx_context::dummy();
+    let (release, release_cap, license) = new_release(&mut ctx);
+    let (other, other_cap, other_license) = new_release(&mut ctx);
+    let (mut pressing, cap) = new_sale(&release, 100, 0, &mut ctx);
+    let record = sale::purchase(&mut pressing, &release, &other_license, payment<USD>(0));
+    record.destroy();
+    destroy(other);
+    destroy(other_cap);
+    destroy(other_license);
+    cleanup(pressing, cap, release, release_cap, license);
+}
+
 #[test, expected_failure(abort_code = sale::EWrongCurrency)]
 fun purchase_rejects_a_currency_not_on_sale() {
     let mut ctx = tx_context::dummy();

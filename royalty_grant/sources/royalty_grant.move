@@ -36,7 +36,7 @@ public struct RoyaltyGrant<phantom Currency> has key {
     recipient_share: BPS,
     repayment_value: Option<u64>,
     repaid_value: u64,
-    remainder: u64,
+    remainder: u16,
     duration_ms: Option<u64>,
     activated_at_ms: Option<u64>,
     ends_at_ms: Option<u64>,
@@ -228,9 +228,7 @@ public fun sweep<Currency>(
         royalties.destroy_zero();
         return 0
     };
-    let now = clock::borrow().timestamp_ms();
-    let ended = self.ends_at_ms.is_some_and!(|ends_at_ms| now >= *ends_at_ms);
-    let recipient_value = if (self.activated_at_ms.is_none() || ended) 0
+    let recipient_value = if (self.activated_at_ms.is_none() || self.is_reclaimable()) 0
     else self.accrue(value).min(self.remaining_value().destroy_or!(value));
     if (self.repayment_value.is_some()) self.repaid_value = self.repaid_value + recipient_value;
     let owner_value = value - recipient_value;
@@ -454,7 +452,7 @@ fun accrue<Currency>(self: &mut RoyaltyGrant<Currency>, value: u64): u64 {
     let denominator = bps::max().value() as u128;
     let numerator =
         (value as u128) * (self.recipient_share.value() as u128) + (self.remainder as u128);
-    self.remainder = (numerator % denominator) as u64;
+    self.remainder = (numerator % denominator) as u16;
     (numerator / denominator) as u64
 }
 

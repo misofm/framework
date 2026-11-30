@@ -260,6 +260,16 @@ fun a_foreign_cap_cannot_license_a_release() {
     abort
 }
 
+#[test, expected_failure(abort_code = release::EUnauthorized)]
+fun a_foreign_cap_with_invalid_splits_aborts_unauthorized() {
+    let mut ts = begin();
+    let recording_ids = recordings(&mut ts, 1);
+    let (mut release, _cap) = new_release(&mut ts, recording_ids);
+    let (_other, other_cap) = new_release(&mut ts, recording_ids);
+    let _license = release_license::new(&mut release, &other_cap, vector[]);
+    abort
+}
+
 #[test]
 fun a_zero_split_track_is_accepted_and_receives_nothing() {
     let mut ts = begin();
@@ -363,6 +373,19 @@ fun another_releases_cap_cannot_set_splits() {
     let (_release, _cap, mut license) = licensed(&mut ts, vector[10_000]);
     let (_other, other_cap, _other_license) = licensed(&mut ts, vector[10_000]);
     release_license::set_splits(&mut license, &other_cap, splits(vector[10_000]));
+    abort
+}
+
+#[test, expected_failure(abort_code = release_license::EUnauthorized)]
+fun another_releases_cap_cannot_set_splits_when_locked() {
+    let mut ts = begin();
+    let (mut recordings, caps, release, _cap, mut license) = licensed_recordings(
+        &mut ts,
+        vector[5_000, 5_000],
+    );
+    let (_other, other_cap, _other_license) = licensed(&mut ts, vector[10_000]);
+    authorize_track(&mut license, &release, &mut recordings, &caps, 0);
+    release_license::set_splits(&mut license, &other_cap, splits(vector[6_000, 4_000]));
     abort
 }
 

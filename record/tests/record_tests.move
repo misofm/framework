@@ -276,6 +276,20 @@ fun distributor_authorization_requires_the_matching_pressing_cap() {
     destroy(foreign_cap);
 }
 
+#[test, expected_failure(abort_code = release::EUnauthorized)]
+fun foreign_release_cap_with_invalid_bounds_aborts_unauthorized() {
+    let mut ctx = tx_context::dummy();
+    let (mut release, release_cap) = new_release(&mut ctx);
+    let (other_release, other_release_cap) = new_release(&mut ctx);
+    let (pressing, pressing_cap) = pressing::new(&mut release, &other_release_cap, 0, 0);
+    destroy(pressing);
+    destroy(pressing_cap);
+    destroy(release);
+    destroy(release_cap);
+    destroy(other_release);
+    destroy(other_release_cap);
+}
+
 #[test, expected_failure(abort_code = pressing::EZeroEdition)]
 fun edition_zero_is_rejected() {
     let mut ctx = tx_context::dummy();

@@ -58,7 +58,9 @@ public fun purchase<Currency>(
     license: &ReleaseLicense,
     payment: Balance<Currency>,
 ): Record {
-    assert!(object::id(release) == pressing.release_id(), EWrongRelease);
+    let release_id = object::id(release);
+    assert!(release_id == pressing.release_id(), EWrongRelease);
+    assert!(license.release_id() == release_id, EWrongRelease);
     assert!(license.is_authorized(), ENotAuthorized);
     let sale = *borrow_sale<Currency>(pressing);
     assert!(clock::borrow().timestamp_ms() >= sale.starts_at_ms, ENotStarted);
