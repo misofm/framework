@@ -8,4 +8,4 @@ authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 royalty_pool = { local = "../royalty_pool" }
 royalty_grant = { local = "../royalty_grant" }
 bps = { git = "https://github.com/unconfirmedlabs/bps.git", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b", modes = ["test"] }
-share = { local = "../../../unconfirmedlabs/share", modes = ["test"] }
+share = { git = "https://github.com/unconfirmedlabs/share.git", rev = "1a301964c8782bcae55dc46acdaf77a61f5c9412", modes = ["test"] }

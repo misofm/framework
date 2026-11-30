@@ -5,7 +5,7 @@ license = "FSL-1.1-ALv2"
 authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 
 [dependencies]
-miso_music = { local = "../../music-protocol" }
+miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "229bc79664adb09a5ed77c74b77d170a30285c3c" }
 royalty_pool = { local = "../royalty_pool" }
 bps = { git = "https://github.com/unconfirmedlabs/bps.git", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b" }
 hikida = { git = "https://github.com/unconfirmedlabs/hikida.git", rev = "e245b09f5cee183500c1878d8b34d7bf1b85e20d" }

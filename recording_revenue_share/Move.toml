@@ -5,8 +5,8 @@ license = "FSL-1.1-ALv2"
 authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 
 [dependencies]
-miso_music = { local = "../../music-protocol" }
-share = { local = "../../../unconfirmedlabs/share" }
+miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "229bc79664adb09a5ed77c74b77d170a30285c3c" }
+share = { git = "https://github.com/unconfirmedlabs/share.git", rev = "1a301964c8782bcae55dc46acdaf77a61f5c9412" }
 recording_share = { local = "../recording_share" }
 composition_share = { local = "../composition_share", modes = ["test"] }
 bps = { git = "https://github.com/unconfirmedlabs/bps.git", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b" }

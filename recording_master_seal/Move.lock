@@ -4,48 +4,6 @@
 [move]
 version = 4
 
-[pinned.mainnet.MoveStdlib]
-source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/move-stdlib", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
-use_environment = "mainnet"
-manifest_digest = "C4FE4C91DE74CBF223B2E380AE40F592177D21870DC2D7EB6227D2D694E05363"
-deps = {}
-
-[pinned.mainnet.Sui]
-source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/sui-framework", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
-use_environment = "mainnet"
-manifest_digest = "CD547CB1ACCE0880C835DAED2D8FFCB91D56C833AE5240D3AA5B918398263195"
-deps = { MoveStdlib = "MoveStdlib" }
-
-[pinned.mainnet.audio]
-source = { local = "../audio" }
-use_environment = "mainnet"
-manifest_digest = "31FDEB9A782202E64D727D6084F2514AD6D179220875F78795E240A8E046FCC9"
-deps = { ori = "ori", std = "MoveStdlib", sui = "Sui" }
-
-[pinned.mainnet.miso_music]
-source = { local = "../../music-protocol" }
-use_environment = "mainnet"
-manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
-deps = { std = "MoveStdlib", sui = "Sui" }
-
-[pinned.mainnet.ori]
-source = { git = "https://github.com/unconfirmedlabs/ori.git", subdir = "move", rev = "a3a134ae69a4861030a05ae22f21e67a7b91faf9" }
-use_environment = "mainnet"
-manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
-deps = { std = "MoveStdlib", sui = "Sui" }
-
-[pinned.mainnet.recording_master]
-source = { local = "../recording_master" }
-use_environment = "mainnet"
-manifest_digest = "69D93744481954401CE5A59D2318F5366C54A185F6822FAB4EAA423F5A136FDA"
-deps = { audio = "audio", miso_music = "miso_music", ori = "ori", std = "MoveStdlib", sui = "Sui" }
-
-[pinned.mainnet.recording_master_seal]
-source = { root = true }
-use_environment = "mainnet"
-manifest_digest = "462AA7F332AD6337D8E9CAF3793F8CA6560D8438809CD429DEAFDF55D602C776"
-deps = { audio = "audio", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
-
 [pinned.testnet.MoveStdlib]
 source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/move-stdlib", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
 use_environment = "testnet"
@@ -65,7 +23,7 @@ manifest_digest = "2B9C5F2D002B700C1A867C6666D19F867042AD90D3FCB6AA12D031364A04A
 deps = { ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.miso_music]
-source = { local = "../../music-protocol" }
+source = { git = "https://github.com/misofm/music-protocol.git", subdir = ".", rev = "229bc79664adb09a5ed77c74b77d170a30285c3c" }
 use_environment = "testnet"
 manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
 deps = { std = "MoveStdlib", sui = "Sui" }
@@ -79,11 +37,11 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.testnet.recording_master]
 source = { local = "../recording_master" }
 use_environment = "testnet"
-manifest_digest = "45D0AE88EACA2F361733B102DFDA881FBD3F013AE82DD1AF9485560AC96BAC66"
+manifest_digest = "DDC13B0594889172F82C8470FBB58B7EA3D726C797D74D22A025ECDD947D34FB"
 deps = { audio = "audio", miso_music = "miso_music", ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.recording_master_seal]
 source = { root = true }
 use_environment = "testnet"
-manifest_digest = "EDA3B8F422C3794CEE9C627C9EDCE1CB88097CACB98BC5B244AD149A169D4367"
+manifest_digest = "342E52FFAB84F5ECA916F947D44A641A16F6E29FEC1E4550015DEF5FE59326FB"
 deps = { audio = "audio", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }

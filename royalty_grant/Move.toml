@@ -7,4 +7,4 @@ authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 [dependencies]
 royalty_pool = { local = "../royalty_pool" }
 bps = { git = "https://github.com/unconfirmedlabs/bps.git", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b" }
-share = { local = "../../../unconfirmedlabs/share", modes = ["test"] }
+share = { git = "https://github.com/unconfirmedlabs/share.git", rev = "1a301964c8782bcae55dc46acdaf77a61f5c9412", modes = ["test"] }

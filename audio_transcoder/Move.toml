@@ -10,7 +10,7 @@ audio_channel_layout = { local = "../audio_channel_layout" }
 audio_format_pcm = { local = "../audio_format_pcm" }
 audio_verifier = { local = "../audio_verifier" }
 enclave = { local = "../enclave" }
-miso_music = { local = "../../music-protocol" }
+miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "229bc79664adb09a5ed77c74b77d170a30285c3c" }
 ori = { git = "https://github.com/unconfirmedlabs/ori.git", subdir = "move", rev = "a3a134ae69a4861030a05ae22f21e67a7b91faf9" }
 recording_master = { local = "../recording_master" }
 recording_master_access = { local = "../recording_master_access" }
