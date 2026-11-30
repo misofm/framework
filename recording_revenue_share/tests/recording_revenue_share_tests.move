@@ -17,7 +17,7 @@ use recording_revenue_share::recording_revenue_share::{
 };
 use recording_share::recording_share;
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool}, royalty_pool_stake::{Self, RoyaltyPoolStake}};
-use share::share::{Self, Issuance};
+use share::issuance::{Self, Issuance};
 use std::unit_test::{assert_eq, destroy};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
@@ -54,7 +54,7 @@ fun pool_id<Currency>(work_id: ID): ID {
 }
 
 fun issuance_id_of(work_id: ID): ID {
-    id_of(share::derive_address(work_id))
+    id_of(issuance::derive_address(work_id))
 }
 
 fun cut_for(rate_bps: u16): u64 {
@@ -761,7 +761,7 @@ fun a_recording_has_one_revenue_share() {
     let mut recording = ts.take_shared_by_id<Recording>(recording_id);
     let cap = ts.take_from_sender_by_id<RecordingAdminCap>(recording_cap_id);
     let issuance = ts.take_immutable_by_id<Issuance>(issuance_id_of(recording_id));
-    let cut = share::zero(&issuance);
+    let cut = issuance.zero();
     let rate = terms.rate();
     terms.new(&mut recording, &cap, &issuance, cut, rate, ts.ctx()).share();
     abort
@@ -943,7 +943,7 @@ fun new_rejects_off_terms_issuance_aborts() {
     ts.next_tx(ARTIST);
     let mut terms = ts.take_shared_by_id<RecordingRevenueShareTerms>(terms_id(composition_id));
     let (mut rec, cap) = recording::new_for_testing(composition_id, ts.ctx());
-    let (off_terms, mut shares) = share::new(rec.uid_mut(&cap), 10_000, 6);
+    let (off_terms, mut shares) = issuance::new(rec.uid_mut(&cap), 10_000, 6);
     let cut = shares.split(2_000);
     let rate = terms.rate();
     terms.new(&mut rec, &cap, &off_terms, cut, rate, ts.ctx()).share();

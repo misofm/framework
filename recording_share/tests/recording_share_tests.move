@@ -6,7 +6,7 @@ module recording_share::recording_share_tests;
 
 use miso_music::{composition, recording::{Self, Recording, RecordingAdminCap}};
 use recording_share::recording_share::{Self, RecordingSharesIssuedEvent};
-use share::share::{Self, Issuance, IssuanceCreatedEvent};
+use share::issuance::{Self, Issuance, IssuanceCreatedEvent};
 use std::unit_test::{assert_eq, destroy};
 use sui::{derived_object, event, test_scenario as ts};
 
@@ -23,7 +23,7 @@ fun issue_returns_canonical_issuance_and_full_supply() {
     let recording_id = object::id(&recording);
     let (issuance, shares) = recording_share::issue(&mut recording, &cap);
     let issuance_id = object::id(&issuance);
-    assert_eq!(object::id_address(&issuance), share::derive_address(recording_id));
+    assert_eq!(object::id_address(&issuance), issuance::derive_address(recording_id));
     assert!(recording_share::is_issuance(&issuance, recording_id));
     assert_eq!(issuance.parent_id(), recording_id);
     assert_eq!(issuance.supply(), recording_share::supply());
@@ -147,12 +147,12 @@ fun is_issuance_rejects_other_work_and_off_terms() {
     let (mut rec_b, cap_b) = recording::new(&composition, ctx);
     let (mut rec_c, cap_c) = recording::new(&composition, ctx);
     let (issuance_a, shares_a) = recording_share::issue(&mut rec_a, &cap_a);
-    let (wrong_supply, shares_b) = share::new(
+    let (wrong_supply, shares_b) = issuance::new(
         rec_b.uid_mut(&cap_b),
         recording_share::supply() - 1,
         recording_share::decimals(),
     );
-    let (wrong_decimals, shares_c) = share::new(
+    let (wrong_decimals, shares_c) = issuance::new(
         rec_c.uid_mut(&cap_c),
         recording_share::supply(),
         recording_share::decimals() + 1,

@@ -22,7 +22,7 @@ use royalty_grant::royalty_grant::{
     RoyaltyGrantTerms,
 };
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool}, royalty_pool_stake::{Self, RoyaltyPoolStake}};
-use share::share::{Self, Issuance, Share};
+use share::{issuance::{Self, Issuance}, share::Share};
 use std::unit_test::{assert_eq, destroy};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
@@ -61,7 +61,7 @@ fun begin(): Scenario {
     let mut scenario = test_scenario::begin(@0x0);
     accumulator::create_for_testing(scenario.ctx());
     let mut issuer = object::new(scenario.ctx());
-    let (issuance, shares) = share::new(&mut issuer, SUPPLY, 6);
+    let (issuance, shares) = issuance::new(&mut issuer, SUPPLY, 6);
     issuance.freeze();
     destroy(issuer);
     transfer::share_object(ShareSupply { id: object::new(scenario.ctx()), shares });
@@ -418,7 +418,7 @@ fun accept_rejects_another_works_pool_and_stake() {
     let offer_id = offer(&mut scenario, pool_id);
     scenario.next_tx(OWNER);
     let mut other_parent = object::new(scenario.ctx());
-    let (other_issuance, mut other_shares) = share::new(&mut other_parent, SUPPLY, 6);
+    let (other_issuance, mut other_shares) = issuance::new(&mut other_parent, SUPPLY, 6);
     let mut other_pool = royalty_pool::new_for_testing<CURRENCY>(
         &mut other_parent,
         &other_issuance,
@@ -437,7 +437,7 @@ fun accept_rejects_foreign_issuance_stake() {
     let offer_id = offer(&mut scenario, pool_id);
     scenario.next_tx(OWNER);
     let mut other_parent = object::new(scenario.ctx());
-    let (_other_issuance, mut other_shares) = share::new(&mut other_parent, SUPPLY, 6);
+    let (_other_issuance, mut other_shares) = issuance::new(&mut other_parent, SUPPLY, 6);
     let foreign_stake = royalty_pool_stake::new(other_shares.split(SHARES), scenario.ctx());
     let offer = take_offer(&scenario, offer_id);
     let mut pool = take_pool<CURRENCY>(&scenario, pool_id);

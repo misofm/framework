@@ -4,7 +4,7 @@
 module composition_share::composition_share;
 
 use miso_music::composition::{Composition, CompositionAdminCap};
-use share::share::{Self, Issuance, Share};
+use share::{issuance::{Self, Issuance}, share::Share};
 use sui::event::emit;
 
 // === Constants ===
@@ -41,7 +41,7 @@ public fun is_issuance(issuance: &Issuance, composition_id: ID): bool {
 
 public fun issue(composition: &mut Composition, cap: &CompositionAdminCap): (Issuance, Share) {
     let composition_id = object::id(composition);
-    let (issuance, shares) = share::new(composition.uid_mut(cap), SUPPLY, DECIMALS);
+    let (issuance, shares) = issuance::new(composition.uid_mut(cap), SUPPLY, DECIMALS);
     emit(CompositionSharesIssuedEvent {
         composition_id,
         issuance_id: object::id(&issuance),

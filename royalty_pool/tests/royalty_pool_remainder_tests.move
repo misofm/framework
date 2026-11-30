@@ -5,7 +5,7 @@
 module royalty_pool::royalty_pool_remainder_tests;
 
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool}, royalty_pool_stake::{Self, RoyaltyPoolStake}};
-use share::share::{Self, Share};
+use share::{issuance, share::Share};
 use std::unit_test::{assert_eq, destroy};
 use sui::{accumulator::{Self, AccumulatorRoot}, balance, test_scenario::{Self, Scenario}};
 
@@ -52,7 +52,7 @@ fun sole_staker_cycles_then_late_staker_collects() {
     let mut sc = begin();
     let root = sc.take_shared<AccumulatorRoot>();
     let mut parent = object::new(sc.ctx());
-    let (issuance, mut reserve) = share::new(&mut parent, SUPPLY, 6);
+    let (issuance, mut reserve) = issuance::new(&mut parent, SUPPLY, 6);
     let mut pool = royalty_pool::new_for_testing<CURRENCY>(&mut parent, &issuance);
     let mut paid = 0u64;
     let mut i = 0u64;
@@ -86,7 +86,7 @@ fun realistic_remaining_staker_collects_residue() {
     let mut sc = begin();
     let root = sc.take_shared<AccumulatorRoot>();
     let mut parent = object::new(sc.ctx());
-    let (issuance, mut reserve) = share::new(&mut parent, SUPPLY, 6);
+    let (issuance, mut reserve) = issuance::new(&mut parent, SUPPLY, 6);
     let mut pool = royalty_pool::new_for_testing<CURRENCY>(&mut parent, &issuance);
     let a_shares = 37_123_456_789_012;
     let mut a = new_stake(&mut sc, &mut reserve, a_shares);
@@ -128,7 +128,7 @@ fun thirty_large_residues_between_folds() {
     let mut sc = begin();
     let root = sc.take_shared<AccumulatorRoot>();
     let mut parent = object::new(sc.ctx());
-    let (issuance, mut reserve) = share::new(&mut parent, SUPPLY, 6);
+    let (issuance, mut reserve) = issuance::new(&mut parent, SUPPLY, 6);
     let mut pool = royalty_pool::new_for_testing<CURRENCY>(&mut parent, &issuance);
     let mut filler = new_stake(&mut sc, &mut reserve, 10_000_000_000_000);
     pool.register_stake(&mut filler, &root);
@@ -162,7 +162,7 @@ fun last_stake_leaves_without_fold_then_new_cohort() {
     let mut sc = begin();
     let root = sc.take_shared<AccumulatorRoot>();
     let mut parent = object::new(sc.ctx());
-    let (issuance, mut reserve) = share::new(&mut parent, SUPPLY, 6);
+    let (issuance, mut reserve) = issuance::new(&mut parent, SUPPLY, 6);
     let mut pool = royalty_pool::new_for_testing<CURRENCY>(&mut parent, &issuance);
     let mut a = new_stake(&mut sc, &mut reserve, 3);
     pool.register_stake(&mut a, &root);

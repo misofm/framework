@@ -10,7 +10,7 @@ use miso_music::{
 };
 use recording_share::recording_share;
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool}, royalty_pool_stake::{Self, RoyaltyPoolStake}};
-use share::share::{Issuance, Share};
+use share::{issuance::Issuance, share::Share};
 use sui::{accumulator::AccumulatorRoot, derived_object, dynamic_field as df, event::emit};
 
 // === Errors ===

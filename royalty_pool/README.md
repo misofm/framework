@@ -2,7 +2,7 @@
 
 > Accumulator-based royalty distribution: holders stake a work's canonical native shares, callers deposit revenue, and every deposit is split pro-rata with O(1) work per deposit and per claim.
 
-A `RoyaltyPool<Currency>` distributes `Currency` payouts to holders of a work's canonical native `share::share::Share`. Each `miso_music` Recording and Composition has one canonical pool per payout currency, derived from the work and bound to its canonical `share::share::Issuance`, and every revenue stream for the work (sales, streams, merch) pays its holders through it. `RoyaltyPoolStake` holds a `share::share::Share` and is the single holder object for shares.
+A `RoyaltyPool<Currency>` distributes `Currency` payouts to holders of a work's canonical native `share::share::Share`. Each `miso_music` Recording and Composition has one canonical pool per payout currency, derived from the work and bound to its canonical `share::issuance::Issuance`, and every revenue stream for the work (sales, streams, merch) pays its holders through it. `RoyaltyPoolStake` holds a `share::share::Share` and is the single holder object for shares.
 
 ## How it works
 

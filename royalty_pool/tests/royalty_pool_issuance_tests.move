@@ -8,7 +8,7 @@ use composition_share::composition_share;
 use miso_music::{composition, recording};
 use recording_share::recording_share;
 use royalty_pool::{royalty_pool::{Self, RoyaltyPool, RoyaltyPoolCreatedEvent}, royalty_pool_stake};
-use share::share;
+use share::issuance;
 use std::unit_test::{assert_eq, destroy};
 use sui::{accumulator::{Self, AccumulatorRoot}, balance, event, test_scenario::{Self, Scenario}};
 
@@ -144,7 +144,7 @@ fun recording_pool_rejects_off_terms_issuance_aborts() {
     let mut scenario = begin();
     let (comp, comp_cap) = composition::new(scenario.ctx());
     let (mut rec, cap) = recording::new(&comp, scenario.ctx());
-    let (off_terms, shares) = share::new(rec.uid_mut(&cap), 1, 6);
+    let (off_terms, shares) = issuance::new(rec.uid_mut(&cap), 1, 6);
     let pool: RoyaltyPool<USD> = royalty_pool::new_for_recording(&mut rec, &cap, &off_terms);
     destroy(pool);
     destroy(off_terms);
@@ -201,7 +201,7 @@ fun composition_pool_rejects_another_compositions_issuance_aborts() {
 fun composition_pool_rejects_off_terms_issuance_aborts() {
     let mut scenario = begin();
     let (mut comp, cap) = composition::new(scenario.ctx());
-    let (off_terms, shares) = share::new(comp.uid_mut(&cap), 1, 6);
+    let (off_terms, shares) = issuance::new(comp.uid_mut(&cap), 1, 6);
     let pool: RoyaltyPool<USD> = royalty_pool::new_for_composition(&mut comp, &cap, &off_terms);
     destroy(pool);
     destroy(off_terms);

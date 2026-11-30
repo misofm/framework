@@ -8,7 +8,7 @@ use royalty_pool::{
     royalty_pool::{Self, RoyaltyPool, RoyaltyPoolStakeUnregisteredEvent},
     royalty_pool_stake::{Self, RoyaltyPoolStake}
 };
-use share::share::{Self, Share};
+use share::{issuance, share::Share};
 use std::{u64, unit_test::{assert_eq, destroy}};
 use sui::{accumulator::{Self, AccumulatorRoot}, balance, event, test_scenario::{Self, Scenario}};
 
@@ -257,7 +257,7 @@ fun accounting_is_exact_seed_3() { fuzz(0x2545F4914F6CDD1D) }
 
 fun setup<Currency>(sc: &mut Scenario): (ID, Share) {
     let mut parent = object::new(sc.ctx());
-    let (issuance, reserve) = share::new(&mut parent, SUPPLY, 6);
+    let (issuance, reserve) = issuance::new(&mut parent, SUPPLY, 6);
     let pool = royalty_pool::new_for_testing<Currency>(&mut parent, &issuance);
     let id = object::id(&pool);
     pool.share();

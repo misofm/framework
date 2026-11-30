@@ -12,7 +12,7 @@ use miso_music::{
 };
 use recording_share::recording_share;
 use royalty_pool::royalty_pool_stake::RoyaltyPoolStake;
-use share::share::Issuance;
+use share::issuance::Issuance;
 use sui::{
     accumulator::AccumulatorRoot,
     balance::{Self, Balance},

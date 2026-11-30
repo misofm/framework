@@ -6,7 +6,7 @@ module composition_share::composition_share_tests;
 
 use composition_share::composition_share::{Self, CompositionSharesIssuedEvent};
 use miso_music::composition::{Self, Composition, CompositionAdminCap};
-use share::share::{Self, Issuance, IssuanceCreatedEvent};
+use share::issuance::{Self, Issuance, IssuanceCreatedEvent};
 use std::unit_test::{assert_eq, destroy};
 use sui::{derived_object, event, test_scenario as ts};
 
@@ -22,7 +22,7 @@ fun issue_returns_canonical_issuance_and_full_supply() {
     let composition_id = object::id(&composition);
     let (issuance, shares) = composition_share::issue(&mut composition, &cap);
     let issuance_id = object::id(&issuance);
-    assert_eq!(object::id_address(&issuance), share::derive_address(composition_id));
+    assert_eq!(object::id_address(&issuance), issuance::derive_address(composition_id));
     assert!(composition_share::is_issuance(&issuance, composition_id));
     assert_eq!(issuance.parent_id(), composition_id);
     assert_eq!(issuance.supply(), composition_share::supply());
@@ -131,12 +131,12 @@ fun is_issuance_rejects_other_work_and_off_terms() {
     let (mut comp_b, cap_b) = composition::new(ctx);
     let (mut comp_c, cap_c) = composition::new(ctx);
     let (issuance_a, shares_a) = composition_share::issue(&mut comp_a, &cap_a);
-    let (wrong_supply, shares_b) = share::new(
+    let (wrong_supply, shares_b) = issuance::new(
         comp_b.uid_mut(&cap_b),
         composition_share::supply() - 1,
         composition_share::decimals(),
     );
-    let (wrong_decimals, shares_c) = share::new(
+    let (wrong_decimals, shares_c) = issuance::new(
         comp_c.uid_mut(&cap_c),
         composition_share::supply(),
         composition_share::decimals() + 1,

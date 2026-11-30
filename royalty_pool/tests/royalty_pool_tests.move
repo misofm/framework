@@ -24,7 +24,7 @@ use royalty_pool::{
         RoyaltyPoolStakeDestroyedEvent,
     }
 };
-use share::share::{Self, Issuance, Share};
+use share::{issuance::{Self, Issuance}, share::Share};
 use std::{u64, unit_test::{assert_eq, destroy}};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
@@ -56,7 +56,7 @@ fun begin(): Scenario {
     let mut scenario = test_scenario::begin(@0x0);
     accumulator::create_for_testing(scenario.ctx());
     let mut issuer = object::new(scenario.ctx());
-    let (issuance, shares) = share::new(&mut issuer, SUPPLY, 6);
+    let (issuance, shares) = issuance::new(&mut issuer, SUPPLY, 6);
     issuance.freeze();
     destroy(issuer);
     transfer::share_object(ShareSupply { id: object::new(scenario.ctx()), shares });
@@ -128,7 +128,7 @@ fun take_pool(scenario: &Scenario, pool_id: ID): RoyaltyPool<TEST_CURRENCY> {
 fun stake_round_trip() {
     let mut ctx = tx_context::dummy();
     let mut parent = object::new(&mut ctx);
-    let (issuance, mut all) = share::new(&mut parent, SUPPLY, 6);
+    let (issuance, mut all) = issuance::new(&mut parent, SUPPLY, 6);
     let issuance_id = object::id(&issuance);
     let stake = royalty_pool_stake::new(all.split(100), &mut ctx);
     let stake_id = object::id(&stake);
@@ -165,8 +165,8 @@ fun stake_round_trip() {
 fun stake_rejects_zero_shares() {
     let mut ctx = tx_context::dummy();
     let mut parent = object::new(&mut ctx);
-    let (issuance, all) = share::new(&mut parent, SUPPLY, 6);
-    let stake = royalty_pool_stake::new(share::zero(&issuance), &mut ctx);
+    let (issuance, all) = issuance::new(&mut parent, SUPPLY, 6);
+    let stake = royalty_pool_stake::new(issuance.zero(), &mut ctx);
     let recovered = royalty_pool_stake::destroy(stake);
     destroy(recovered);
     destroy(all);

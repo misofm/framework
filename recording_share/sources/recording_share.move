@@ -4,7 +4,7 @@
 module recording_share::recording_share;
 
 use miso_music::recording::{Recording, RecordingAdminCap};
-use share::share::{Self, Issuance, Share};
+use share::{issuance::{Self, Issuance}, share::Share};
 use sui::event::emit;
 
 // === Constants ===
@@ -41,7 +41,7 @@ public fun is_issuance(issuance: &Issuance, recording_id: ID): bool {
 
 public fun issue(recording: &mut Recording, cap: &RecordingAdminCap): (Issuance, Share) {
     let recording_id = object::id(recording);
-    let (issuance, shares) = share::new(recording.uid_mut(cap), SUPPLY, DECIMALS);
+    let (issuance, shares) = issuance::new(recording.uid_mut(cap), SUPPLY, DECIMALS);
     emit(RecordingSharesIssuedEvent {
         recording_id,
         issuance_id: object::id(&issuance),
