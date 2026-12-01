@@ -4,8 +4,10 @@
 #[test_only]
 module record::pressing_event_tests;
 
+use bps::bps;
 use miso_music::release::{Self, Release, ReleaseAdminCap};
 use record::{pressing::{Self, Pressing}, record::{Self, Record}};
+use release_license::release_license::{Self, ReleaseLicense};
 use std::{bcs, unit_test::{assert_eq, destroy}};
 use sui::{event, test_scenario as ts};
 
@@ -18,6 +20,14 @@ fun id(a: address): ID {
 
 fun release(ctx: &mut TxContext): (Release, ReleaseAdminCap) {
     release::new_for_testing(vector[], ctx)
+}
+
+fun licensed(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense) {
+    let (mut rel, rel_cap) = release::new_for_testing(vector[id(@0xF1)], ctx);
+    let mut license = release_license::new(&mut rel, &rel_cap, vector[bps::new(10_000)]);
+    license.approve_distributor<Distributor>(&rel_cap);
+    license.approve_distributor<OtherDistributor>(&rel_cap);
+    (rel, rel_cap, license)
 }
 
 fun new_record(p: &mut Pressing): Record {
@@ -51,19 +61,24 @@ fun creation_event_identifies_the_new_edition() {
 #[test]
 fun sharing_is_silent_and_preserves_config_and_supply() {
     let mut scenario = ts::begin(@0xA);
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 2, 100, scenario.ctx());
+    let (rel, rel_cap, license) = licensed(scenario.ctx());
+    let rel_id = object::id(&rel);
+    let (mut p, cap) = pressing::new_for_testing(rel_id, 2, 100, scenario.ctx());
     let p_id = object::id(&p);
-    p.authorize_distributor<Distributor>(&cap);
+    p.authorize_distributor<Distributor>(&cap, &license);
     let r = new_record(&mut p);
     r.destroy();
     let event_count = event::num_events();
     p.share();
     assert_eq!(event::num_events(), event_count);
     destroy(cap);
+    destroy(rel);
+    destroy(rel_cap);
+    destroy(license);
     scenario.next_tx(@0xB);
     let p = scenario.take_shared<Pressing>();
     assert_eq!(object::id(&p), p_id);
-    assert_eq!(p.release_id(), id(@0xBEEF));
+    assert_eq!(p.release_id(), rel_id);
     assert_eq!(p.edition(), 2);
     assert_eq!(p.supply(), 1);
     assert_eq!(p.max_supply(), 100);
@@ -75,17 +90,19 @@ fun sharing_is_silent_and_preserves_config_and_supply() {
 #[test, expected_failure(abort_code = pressing::EDistributorAlreadyAuthorized)]
 fun authorizing_a_distributor_twice_aborts() {
     let mut c = tx_context::dummy();
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 1, 100, &mut c);
-    p.authorize_distributor<Distributor>(&cap);
-    p.authorize_distributor<Distributor>(&cap);
+    let (rel, _rel_cap, license) = licensed(&mut c);
+    let (mut p, cap) = pressing::new_for_testing(object::id(&rel), 1, 100, &mut c);
+    p.authorize_distributor<Distributor>(&cap, &license);
+    p.authorize_distributor<Distributor>(&cap, &license);
     abort
 }
 
 #[test]
 fun distributor_events_capture_only_real_changes() {
     let mut c = tx_context::dummy();
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 1, 100, &mut c);
-    p.authorize_distributor<Distributor>(&cap);
+    let (rel, rel_cap, license) = licensed(&mut c);
+    let (mut p, cap) = pressing::new_for_testing(object::id(&rel), 1, 100, &mut c);
+    p.authorize_distributor<Distributor>(&cap, &license);
     p.revoke_distributor<Distributor>(&cap);
     let a = event::events_by_type<pressing::PressingDistributorAuthorizedEvent<Distributor>>();
     let r = event::events_by_type<pressing::PressingDistributorRevokedEvent<Distributor>>();
@@ -95,6 +112,9 @@ fun distributor_events_capture_only_real_changes() {
     assert_eq!(pressing::pressing_distributor_revoked_fields_for_testing(&r[0]), object::id(&p));
     destroy(p);
     destroy(cap);
+    destroy(rel);
+    destroy(rel_cap);
+    destroy(license);
 }
 
 #[test, expected_failure(abort_code = pressing::EDistributorNotAuthorized)]
@@ -109,8 +129,9 @@ fun revoking_a_distributor_that_is_not_authorized_aborts() {
 #[test]
 fun view_and_uid_borrows_are_event_silent() {
     let mut c = tx_context::dummy();
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 1, 100, &mut c);
-    p.authorize_distributor<Distributor>(&cap);
+    let (rel, rel_cap, license) = licensed(&mut c);
+    let (mut p, cap) = pressing::new_for_testing(object::id(&rel), 1, 100, &mut c);
+    p.authorize_distributor<Distributor>(&cap, &license);
     let r = new_record(&mut p);
     let _ = p.release_id();
     let _ = p.edition();
@@ -128,14 +149,18 @@ fun view_and_uid_borrows_are_event_silent() {
     r.destroy();
     destroy(p);
     destroy(cap);
+    destroy(rel);
+    destroy(rel_cap);
+    destroy(license);
 }
 
 #[test]
 fun created_event_is_separated_by_distributor_type() {
     let mut c = tx_context::new_from_hint(@0xA, 0, 0, 0, 0);
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 1, 100, &mut c);
-    p.authorize_distributor<Distributor>(&cap);
-    p.authorize_distributor<OtherDistributor>(&cap);
+    let (rel, rel_cap, license) = licensed(&mut c);
+    let (mut p, cap) = pressing::new_for_testing(object::id(&rel), 1, 100, &mut c);
+    p.authorize_distributor<Distributor>(&cap, &license);
+    p.authorize_distributor<OtherDistributor>(&cap, &license);
     let first = new_record(&mut p);
     let second = record::new(&mut p, OtherDistributor());
     let mut first_events = event::events_by_type<record::RecordCreatedEvent<Distributor>>();
@@ -156,13 +181,17 @@ fun created_event_is_separated_by_distributor_type() {
     second.destroy();
     destroy(p);
     destroy(cap);
+    destroy(rel);
+    destroy(rel_cap);
+    destroy(license);
 }
 
 #[test]
 fun capped_supply_is_lifetime_supply_after_destruction() {
     let mut c = tx_context::dummy();
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 1, 2, &mut c);
-    p.authorize_distributor<Distributor>(&cap);
+    let (rel, rel_cap, license) = licensed(&mut c);
+    let (mut p, cap) = pressing::new_for_testing(object::id(&rel), 1, 2, &mut c);
+    p.authorize_distributor<Distributor>(&cap, &license);
     let first = new_record(&mut p);
     first.destroy();
     let second = new_record(&mut p);
@@ -175,16 +204,23 @@ fun capped_supply_is_lifetime_supply_after_destruction() {
     second.destroy();
     destroy(p);
     destroy(cap);
+    destroy(rel);
+    destroy(rel_cap);
+    destroy(license);
 }
 
 #[test]
 fun destruction_event_identifies_only_destroyed_record() {
     let mut s = ts::begin(@0xA);
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 1, 100, s.ctx());
-    p.authorize_distributor<Distributor>(&cap);
+    let (rel, rel_cap, license) = licensed(s.ctx());
+    let (mut p, cap) = pressing::new_for_testing(object::id(&rel), 1, 100, s.ctx());
+    p.authorize_distributor<Distributor>(&cap, &license);
     let r = new_record(&mut p);
     destroy(p);
     destroy(cap);
+    destroy(rel);
+    destroy(rel_cap);
+    destroy(license);
     transfer::public_transfer(r, @0xB);
     s.next_tx(@0xB);
     let r = s.take_from_sender<Record>();
@@ -200,13 +236,17 @@ fun destruction_event_identifies_only_destroyed_record() {
 #[test, expected_failure(abort_code = pressing::EUnauthorized)]
 fun foreign_cap_reauthorize_still_aborts() {
     let mut c = tx_context::dummy();
-    let (mut p, cap) = pressing::new_for_testing(id(@0xBEEF), 1, 100, &mut c);
-    p.authorize_distributor<Distributor>(&cap);
+    let (rel, rel_cap, license) = licensed(&mut c);
+    let (mut p, cap) = pressing::new_for_testing(object::id(&rel), 1, 100, &mut c);
+    p.authorize_distributor<Distributor>(&cap, &license);
     let foreign = pressing::foreign_admin_cap_for_testing(id(@0xDEAD), &mut c);
-    p.authorize_distributor<Distributor>(&foreign);
+    p.authorize_distributor<Distributor>(&foreign, &license);
     destroy(p);
     destroy(cap);
     destroy(foreign);
+    destroy(rel);
+    destroy(rel_cap);
+    destroy(license);
 }
 
 #[test, expected_failure(abort_code = pressing::EUnauthorized)]

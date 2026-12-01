@@ -64,6 +64,24 @@ use_environment = "testnet"
 manifest_digest = "2B9C5F2D002B700C1A867C6666D19F867042AD90D3FCB6AA12D031364A04A3C3"
 deps = { ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
+[pinned.testnet.bps]
+source = { git = "https://github.com/unconfirmedlabs/bps.git", subdir = ".", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b" }
+use_environment = "testnet"
+manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
+deps = { std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.composition_share]
+source = { local = "../composition_share" }
+use_environment = "testnet"
+manifest_digest = "25D6439447DC84C41CC25786C611C065BE071CF8039F2812F66B1D3524B5FB2F"
+deps = { miso_music = "miso_music", share = "share", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.hikida]
+source = { git = "https://github.com/unconfirmedlabs/hikida.git", subdir = ".", rev = "e245b09f5cee183500c1878d8b34d7bf1b85e20d" }
+use_environment = "testnet"
+manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
+deps = { std = "MoveStdlib", sui = "Sui" }
+
 [pinned.testnet.miso_music]
 source = { git = "https://github.com/misofm/music-protocol.git", subdir = ".", rev = "824594399a0c0f7de15e96800bbcbbb3427be6d2" }
 use_environment = "testnet"
@@ -82,8 +100,32 @@ use_environment = "testnet"
 manifest_digest = "63539835A6B94666E1AC73825BEE1A17FD7FFD591EDC9DEF0ED808632D0C45FB"
 deps = { audio = "audio", miso_music = "miso_music", ori = "ori", std = "MoveStdlib", sui = "Sui" }
 
+[pinned.testnet.recording_share]
+source = { local = "../recording_share" }
+use_environment = "testnet"
+manifest_digest = "25D6439447DC84C41CC25786C611C065BE071CF8039F2812F66B1D3524B5FB2F"
+deps = { miso_music = "miso_music", share = "share", std = "MoveStdlib", sui = "Sui" }
+
 [pinned.testnet.recording_transcode]
 source = { root = true }
 use_environment = "testnet"
-manifest_digest = "955192434242271CC6C605F40D4486A68D4AFDF69977F8D06D889C40BAE2F0CA"
-deps = { audio = "audio", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "002246AC4847AA68A3F2F6E679D3646F49663F0614726BAC11B2BE8AD41278D6"
+deps = { audio = "audio", bps = "bps", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", release_license = "release_license", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.release_license]
+source = { local = "../release_license" }
+use_environment = "testnet"
+manifest_digest = "3089130EBA19F221BFC64AE5EF6F5A9CCA9C2D663199F143D9573119576FEC92"
+deps = { bps = "bps", hikida = "hikida", miso_music = "miso_music", royalty_pool = "royalty_pool", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.royalty_pool]
+source = { local = "../royalty_pool" }
+use_environment = "testnet"
+manifest_digest = "05ECEBBDF87C891ADB8C6EFF21B267DC0A2468B5EFDA38FAC4F1E6C55C99EBC1"
+deps = { composition_share = "composition_share", hikida = "hikida", miso_music = "miso_music", recording_share = "recording_share", share = "share", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.share]
+source = { git = "https://github.com/unconfirmedlabs/share.git", subdir = ".", rev = "9cbd0ce1813ef45dfd30e87e00b7043d2de7071f" }
+use_environment = "testnet"
+manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
+deps = { std = "MoveStdlib", sui = "Sui" }

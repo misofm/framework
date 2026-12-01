@@ -17,6 +17,7 @@ use royalty_grant::royalty_grant::{
     RoyaltyGrantBoughtOutEvent,
     RoyaltyGrantCancelledEvent,
     RoyaltyGrantReclaimedEvent,
+    RoyaltyGrantEndedEvent,
     RoyaltyGrantWaivedEvent,
     RoyaltyGrantOwnerSetEvent,
     RoyaltyGrantRecipientSetEvent,
@@ -359,10 +360,14 @@ fun waive_at(scenario: &mut Scenario, grant_id: ID, holder: address, cap_grant_i
 fun reclaim_at(scenario: &mut Scenario, grant_id: ID, pool_id: ID, holder: address, ms: u64) {
     next_at(scenario, holder, ms);
     let grant = take_grant(scenario, grant_id);
+    let mut pool = take_pool<CURRENCY>(scenario, pool_id);
+    let root = take_root(scenario);
     let stake_id = object::id(grant.stake());
     let cap = owner_cap(scenario, holder, grant_id);
     let cap_id = object::id(&cap);
-    let stake = grant.reclaim(cap);
+    let stake = grant.reclaim(cap, &mut pool, &root);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
     assert_eq!(object::id(&stake), stake_id);
     assert_eq!(stake.value(), SHARES);
     assert!(stake.has_registration(pool_id));
@@ -554,9 +559,12 @@ fun new_creates_a_pending_grant_without_a_recipient_cap() {
     );
     next_at(&mut scenario, STRANGER, MAX_MS);
     let grant = take_grant(&scenario, grant_id);
+    assert!(grant.is_pending());
     assert!(!grant.is_active());
+    assert!(!grant.is_ended());
     assert_eq!(grant.activated_at_ms(), option::none());
     assert_eq!(grant.ends_at_ms(), option::none());
+    assert_eq!(grant.ended_at_ms(), option::none());
     assert!(!grant.is_reclaimable());
     test_scenario::return_shared(grant);
     assert!(!test_scenario::has_most_recent_for_address<RoyaltyGrantRecipientCap>(RECIPIENT));
@@ -673,9 +681,12 @@ fun activate_returns_the_recipient_cap_and_starts_the_term() {
     let cap = activate_in_tx(&mut scenario, &mut grant, pool_id);
     assert_eq!(cap.grant_id(), grant_id);
     assert_eq!(object::id_address(&cap), grant.derive_recipient_cap_address());
+    assert!(!grant.is_pending());
     assert!(grant.is_active());
+    assert!(!grant.is_ended());
     assert_eq!(grant.activated_at_ms(), option::some(ACTIVATED_AT));
     assert_eq!(grant.ends_at_ms(), option::some(ACTIVATED_AT + DURATION));
+    assert_eq!(grant.ended_at_ms(), option::none());
     test_scenario::return_shared(grant);
     royalty_grant::destroy_recipient_cap(cap);
     let activated = event::events_by_type<RoyaltyGrantActivatedEvent>();
@@ -978,26 +989,93 @@ fun term_sweep_before_end_pays_recipient() {
 }
 
 #[test]
-fun term_sweep_at_end_pays_owner() {
+fun term_final_sweep_at_end_pays_recipient_and_ends_grant() {
     let mut scenario = begin();
     let (grant_id, pool_id) = term(&mut scenario, FULL);
     deposit(&mut scenario, pool_id, 300);
     let swept = sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT);
-    assert_swept(&swept[0], grant_id, pool_id, 0, 300, 0);
-    assert_settled(&mut scenario, 0, 300);
+    assert_swept(&swept[0], grant_id, pool_id, 300, 0, 0);
+    let ended = event::events_by_type<RoyaltyGrantEndedEvent>();
+    assert_eq!(ended.length(), 1);
+    let (event_grant_id, ended_at_ms) = royalty_grant::royalty_grant_ended_fields_for_testing(
+        &ended[0],
+    );
+    assert_eq!(event_grant_id, grant_id);
+    assert_eq!(ended_at_ms, ENDS_AT);
+    scenario.next_tx(STRANGER);
+    let grant = take_grant(&scenario, grant_id);
+    assert!(grant.is_ended());
+    assert!(!grant.is_active());
+    assert!(!grant.is_pending());
+    assert_eq!(grant.ended_at_ms(), option::some(ENDS_AT));
+    assert_eq!(grant.activated_at_ms(), option::none());
+    assert_eq!(grant.ends_at_ms(), option::none());
+    assert!(grant.is_reclaimable());
+    test_scenario::return_shared(grant);
+    assert_settled(&mut scenario, 300, 0);
     test_scenario::end(scenario);
 }
 
 #[test]
-fun capped_term_sweep_after_end_pays_owner_and_keeps_repaid_value() {
+fun term_sweep_after_final_sweep_pays_owner() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = term(&mut scenario, FULL);
+    deposit(&mut scenario, pool_id, 300);
+    let swept = sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT);
+    assert_swept(&swept[0], grant_id, pool_id, 300, 0, 0);
+    deposit(&mut scenario, pool_id, 200);
+    let swept = sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT + 100);
+    assert_swept(&swept[0], grant_id, pool_id, 0, 200, 0);
+    assert_eq!(event::events_by_type<RoyaltyGrantEndedEvent>().length(), 0);
+    assert_settled(&mut scenario, 300, 200);
+    test_scenario::end(scenario);
+}
+
+#[test]
+fun term_zero_sweep_at_end_transitions_to_ended() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = term(&mut scenario, FULL);
+    let swept = sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT);
+    assert_eq!(swept.length(), 0);
+    let ended = event::events_by_type<RoyaltyGrantEndedEvent>();
+    assert_eq!(ended.length(), 1);
+    let (event_grant_id, ended_at_ms) = royalty_grant::royalty_grant_ended_fields_for_testing(
+        &ended[0],
+    );
+    assert_eq!(event_grant_id, grant_id);
+    assert_eq!(ended_at_ms, ENDS_AT);
+    scenario.next_tx(STRANGER);
+    let grant = take_grant(&scenario, grant_id);
+    assert!(grant.is_ended());
+    assert_eq!(grant.ended_at_ms(), option::some(ENDS_AT));
+    test_scenario::return_shared(grant);
+    // Repeat zero sweep while already Ended is silent
+    let swept = sweep(&mut scenario, grant_id, pool_id);
+    assert_eq!(swept.length(), 0);
+    assert_eq!(event::num_events(), 0);
+    // Post-expiry deposits now go 100% to owner
+    deposit(&mut scenario, pool_id, 250);
+    let swept = sweep(&mut scenario, grant_id, pool_id);
+    assert_swept(&swept[0], grant_id, pool_id, 0, 250, 0);
+    assert_settled(&mut scenario, 0, 250);
+    test_scenario::end(scenario);
+}
+
+#[test]
+fun capped_term_final_sweep_at_end_pays_recipient_then_later_sweeps_pay_owner() {
     let mut scenario = begin();
     let (grant_id, pool_id) = capped_term(&mut scenario, FULL);
     sweep_value(&mut scenario, grant_id, pool_id, 300);
     deposit(&mut scenario, pool_id, 200);
     let swept = sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT);
-    assert_swept(&swept[0], grant_id, pool_id, 0, 200, 300);
-    assert_repaid(&mut scenario, grant_id, 300);
-    assert_settled(&mut scenario, 300, 200);
+    assert_swept(&swept[0], grant_id, pool_id, 200, 0, 500);
+    assert_eq!(event::events_by_type<RoyaltyGrantEndedEvent>().length(), 1);
+    assert_repaid(&mut scenario, grant_id, 500);
+    deposit(&mut scenario, pool_id, 150);
+    let swept = sweep(&mut scenario, grant_id, pool_id);
+    assert_swept(&swept[0], grant_id, pool_id, 0, 150, 500);
+    assert_repaid(&mut scenario, grant_id, 500);
+    assert_settled(&mut scenario, 500, 150);
     test_scenario::end(scenario);
 }
 
@@ -1034,7 +1112,15 @@ fun buyout_pays_recipient_the_remainder_and_makes_the_grant_reclaimable() {
     let mut scenario = begin();
     let (grant_id, pool_id) = recoup(&mut scenario);
     sweep_value(&mut scenario, grant_id, pool_id, 300);
-    buyout(&mut scenario, grant_id, 700);
+    next_at(&mut scenario, STRANGER, NOW);
+    let mut grant = take_grant(&scenario, grant_id);
+    grant.buyout(payment(700));
+    assert!(grant.is_ended());
+    assert!(!grant.is_active());
+    assert_eq!(grant.ended_at_ms(), option::some(NOW));
+    assert_eq!(grant.activated_at_ms(), option::none());
+    assert_eq!(grant.ends_at_ms(), option::none());
+    test_scenario::return_shared(grant);
     let bought_out = event::events_by_type<RoyaltyGrantBoughtOutEvent>();
     assert_eq!(bought_out.length(), 1);
     let (
@@ -1045,9 +1131,19 @@ fun buyout_pays_recipient_the_remainder_and_makes_the_grant_reclaimable() {
     assert_eq!(event_grant_id, grant_id);
     assert_eq!(event_recipient, RECIPIENT);
     assert_eq!(value, 700);
+    let ended = event::events_by_type<RoyaltyGrantEndedEvent>();
+    assert_eq!(ended.length(), 1);
+    let (ended_grant_id, ended_at_ms) = royalty_grant::royalty_grant_ended_fields_for_testing(
+        &ended[0],
+    );
+    assert_eq!(ended_grant_id, grant_id);
+    assert_eq!(ended_at_ms, NOW);
     assert_repaid(&mut scenario, grant_id, REPAYMENT_VALUE);
     assert_reclaimable(&mut scenario, grant_id, true);
-    assert_settled(&mut scenario, REPAYMENT_VALUE, 0);
+    // Sweeps after buyout pay 100% to owner
+    let swept = sweep_value(&mut scenario, grant_id, pool_id, 250);
+    assert_swept(&swept[0], grant_id, pool_id, 0, 250, REPAYMENT_VALUE);
+    assert_settled(&mut scenario, REPAYMENT_VALUE, 250);
     reclaim(&mut scenario, grant_id, pool_id, OWNER);
     test_scenario::end(scenario);
 }
@@ -1116,23 +1212,36 @@ fun recipient_waives_a_repayment_only_grant() {
     let (grant_id, pool_id) = recoup(&mut scenario);
     sweep_value(&mut scenario, grant_id, pool_id, 300);
     assert_reclaimable(&mut scenario, grant_id, false);
+    // Deposit before waive: recipient explicitly waives remaining claims
+    deposit(&mut scenario, pool_id, 100);
     waive_at(&mut scenario, grant_id, RECIPIENT, grant_id, NOW);
     let waived = event::events_by_type<RoyaltyGrantWaivedEvent>();
     assert_eq!(waived.length(), 1);
-    let (event_grant_id, ends_at_ms) = royalty_grant::royalty_grant_waived_fields_for_testing(
+    let (event_grant_id, ended_at_ms) = royalty_grant::royalty_grant_waived_fields_for_testing(
         &waived[0],
     );
     assert_eq!(event_grant_id, grant_id);
-    assert_eq!(ends_at_ms, NOW);
+    assert_eq!(ended_at_ms, NOW);
+    let ended = event::events_by_type<RoyaltyGrantEndedEvent>();
+    assert_eq!(ended.length(), 1);
+    let (ended_grant_id, event_ended_at_ms) = royalty_grant::royalty_grant_ended_fields_for_testing(
+        &ended[0],
+    );
+    assert_eq!(ended_grant_id, grant_id);
+    assert_eq!(event_ended_at_ms, NOW);
     scenario.next_tx(STRANGER);
     let grant = take_grant(&scenario, grant_id);
-    assert_eq!(grant.ends_at_ms(), option::some(NOW));
+    assert!(grant.is_ended());
+    assert!(!grant.is_active());
+    assert_eq!(grant.ended_at_ms(), option::some(NOW));
+    assert_eq!(grant.ends_at_ms(), option::none());
+    assert_eq!(grant.activated_at_ms(), option::none());
     test_scenario::return_shared(grant);
     let swept = sweep_value(&mut scenario, grant_id, pool_id, 200);
-    assert_swept(&swept[0], grant_id, pool_id, 0, 200, 300);
+    assert_swept(&swept[0], grant_id, pool_id, 0, 300, 300);
     assert_reclaimable(&mut scenario, grant_id, true);
     reclaim(&mut scenario, grant_id, pool_id, OWNER);
-    assert_settled(&mut scenario, 300, 200);
+    assert_settled(&mut scenario, 300, 300);
     test_scenario::end(scenario);
 }
 
@@ -1277,10 +1386,14 @@ fun reclaim_returns_the_stake_and_deletes_the_grant() {
     let (grant_id, pool_id) = term(&mut scenario, FULL);
     next_at(&mut scenario, OWNER, ENDS_AT);
     let grant = take_grant(&scenario, grant_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
     let owner_cap = owner_cap(&scenario, OWNER, grant_id);
     let owner_cap_id = object::id(&owner_cap);
     let stake_id = object::id(grant.stake());
-    let stake = grant.reclaim(owner_cap);
+    let stake = grant.reclaim(owner_cap, &mut pool, &root);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
     assert_eq!(object::id(&stake), stake_id);
     assert_eq!(stake.value(), SHARES);
     assert_eq!(stake.pool_ids(), vector[pool_id]);
@@ -1314,16 +1427,100 @@ fun reclaim_in_the_same_tx_as_the_final_sweep() {
     deposit(&mut scenario, pool_id, 400);
     scenario.next_tx(OWNER);
     let mut grant = take_grant(&scenario, grant_id);
-    sweep_in_tx(&mut scenario, &mut grant, pool_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
+    assert_eq!(grant.sweep(&mut pool, &root), 400);
     let cap = owner_cap(&scenario, OWNER, grant_id);
     assert!(grant.is_reclaimable());
-    let stake = grant.reclaim(cap);
+    assert!(grant.is_ended());
+    let stake = grant.reclaim(cap, &mut pool, &root);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
     assert_eq!(stake.value(), SHARES);
     assert_eq!(stake.pool_ids(), vector[pool_id]);
     destroy(stake);
     let effects = scenario.next_tx(STRANGER);
     assert!(effects.deleted().contains(&grant_id));
     assert_settled(&mut scenario, REPAYMENT_VALUE, 0);
+    test_scenario::end(scenario);
+}
+
+#[test]
+fun reclaim_directly_at_term_end_pays_recipient_in_window_royalties() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = term(&mut scenario, HALF);
+    // Royalties accrue right before ends_at_ms, with no prior sweep
+    next_at(&mut scenario, STRANGER, ENDS_AT - 1);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    pool.deposit(payment(600));
+    test_scenario::return_shared(pool);
+    // Owner calls reclaim directly at ENDS_AT without a prior sweep
+    next_at(&mut scenario, OWNER, ENDS_AT);
+    let grant = take_grant(&scenario, grant_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
+    let cap = owner_cap(&scenario, OWNER, grant_id);
+    let stake = grant.reclaim(cap, &mut pool, &root);
+    assert_eq!(pool.pending_royalties(&stake), 0);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
+    let swept = event::events_by_type<RoyaltyGrantSweptEvent<CURRENCY>>();
+    assert_eq!(swept.length(), 1);
+    assert_swept(&swept[0], grant_id, pool_id, 300, 300, 0);
+    let ended = event::events_by_type<RoyaltyGrantEndedEvent>();
+    assert_eq!(ended.length(), 1);
+    let (ended_grant_id, ended_at_ms) = royalty_grant::royalty_grant_ended_fields_for_testing(
+        &ended[0],
+    );
+    assert_eq!(ended_grant_id, grant_id);
+    assert_eq!(ended_at_ms, ENDS_AT);
+    assert_eq!(event::events_by_type<RoyaltyGrantReclaimedEvent>().length(), 1);
+    destroy(stake);
+    assert_settled(&mut scenario, 300, 300);
+    test_scenario::end(scenario);
+}
+
+#[test]
+fun reclaim_directly_at_term_end_caps_recipient_at_remaining_repayment() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = capped_term(&mut scenario, FULL);
+    sweep_value(&mut scenario, grant_id, pool_id, 700);
+    // 500 accrues before ends_at_ms; only 300 remains on repayment_value
+    deposit(&mut scenario, pool_id, 500);
+    next_at(&mut scenario, OWNER, ENDS_AT);
+    let grant = take_grant(&scenario, grant_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
+    let cap = owner_cap(&scenario, OWNER, grant_id);
+    let stake = grant.reclaim(cap, &mut pool, &root);
+    assert_eq!(pool.pending_royalties(&stake), 0);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
+    let swept = event::events_by_type<RoyaltyGrantSweptEvent<CURRENCY>>();
+    assert_eq!(swept.length(), 1);
+    assert_swept(&swept[0], grant_id, pool_id, 300, 200, REPAYMENT_VALUE);
+    let ended = event::events_by_type<RoyaltyGrantEndedEvent>();
+    assert_eq!(ended.length(), 1);
+    let (ended_grant_id, ended_at_ms) = royalty_grant::royalty_grant_ended_fields_for_testing(
+        &ended[0],
+    );
+    assert_eq!(ended_grant_id, grant_id);
+    assert_eq!(ended_at_ms, ENDS_AT);
+    destroy(stake);
+    assert_settled(&mut scenario, REPAYMENT_VALUE, 200);
+    test_scenario::end(scenario);
+}
+
+#[test]
+fun reclaim_while_ended_sweeps_post_expiry_royalties_to_owner() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = term(&mut scenario, FULL);
+    deposit(&mut scenario, pool_id, 300);
+    sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT);
+    // Additional royalties accrue after the grant ended
+    deposit(&mut scenario, pool_id, 450);
+    reclaim_at(&mut scenario, grant_id, pool_id, OWNER, ENDS_AT + 100);
+    assert_settled(&mut scenario, 300, 450);
     test_scenario::end(scenario);
 }
 
@@ -1378,13 +1575,107 @@ fun reclaim_rejects_a_pending_grant() {
 #[test, expected_failure(abort_code = royalty_grant::EUnauthorized)]
 fun reclaim_rejects_the_owner_cap_of_another_grant() {
     let mut scenario = begin();
-    let (grant_id, _) = term(&mut scenario, FULL);
+    let (grant_id, pool_id) = term(&mut scenario, FULL);
     let (other_grant_id, _) = granted(&mut scenario, FULL, option::none(), option::some(DURATION));
     next_at(&mut scenario, OWNER, ENDS_AT);
     let grant = take_grant(&scenario, grant_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
     let other_owner_cap = owner_cap(&scenario, OWNER, other_grant_id);
-    destroy(grant.reclaim(other_owner_cap));
+    destroy(grant.reclaim(other_owner_cap, &mut pool, &root));
     abort
+}
+
+#[test, expected_failure(abort_code = royalty_grant::EWrongPool)]
+fun reclaim_with_another_pool_aborts() {
+    let mut scenario = begin();
+    let (grant_id, _) = term(&mut scenario, FULL);
+    let other_pool_id = new_pool<CURRENCY>(&mut scenario);
+    next_at(&mut scenario, OWNER, ENDS_AT);
+    let grant = take_grant(&scenario, grant_id);
+    let mut foreign_pool = take_pool<CURRENCY>(&scenario, other_pool_id);
+    let root = take_root(&scenario);
+    let cap = owner_cap(&scenario, OWNER, grant_id);
+    destroy(grant.reclaim(cap, &mut foreign_pool, &root));
+    abort
+}
+
+#[test, expected_failure(abort_code = derived_object::ESharedObjectRelease)]
+fun reclaim_rejects_a_shared_owner_cap() {
+    let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    next_at(&mut scenario, OWNER, NOW);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let stake = new_stake(&mut scenario, SHARES);
+    let root = take_root(&scenario);
+    let (grant, owner_cap, recipient_cap) = royalty_grant::new_active(
+        &mut pool,
+        stake,
+        OWNER,
+        RECIPIENT,
+        terms(FULL, option::none(), option::some(DURATION)),
+        &root,
+        scenario.ctx(),
+    );
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
+    let grant_id = object::id(&grant);
+    transfer::public_share_object(owner_cap);
+    royalty_grant::destroy_recipient_cap(recipient_cap);
+    grant.share();
+    next_at(&mut scenario, OWNER, ENDS_AT);
+    let grant = take_grant(&scenario, grant_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
+    let cap = scenario.take_shared<RoyaltyGrantOwnerCap>();
+    destroy(grant.reclaim(cap, &mut pool, &root));
+    abort
+}
+
+#[test, expected_failure(abort_code = royalty_grant::ENotPending)]
+fun cancel_rejects_an_ended_grant() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = recoup(&mut scenario);
+    sweep_value(&mut scenario, grant_id, pool_id, REPAYMENT_VALUE);
+    cancel_with(&mut scenario, grant_id, grant_id);
+    abort
+}
+
+#[test, expected_failure(abort_code = royalty_grant::ENotPending)]
+fun activate_rejects_an_ended_grant() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = recoup(&mut scenario);
+    sweep_value(&mut scenario, grant_id, pool_id, REPAYMENT_VALUE);
+    activate(&mut scenario, RECIPIENT, grant_id, pool_id);
+    abort
+}
+
+#[test]
+fun state_view_reflects_pending_active_and_ended() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = pending(&mut scenario, FULL, option::none(), option::some(DURATION));
+    let (other_grant_id, _) = pending(&mut scenario, FULL, option::none(), option::some(DURATION));
+    scenario.next_tx(STRANGER);
+    let grant = take_grant(&scenario, grant_id);
+    let other_grant = take_grant(&scenario, other_grant_id);
+    assert_eq!(*grant.state(), *other_grant.state());
+    let pending_state = *grant.state();
+    test_scenario::return_shared(other_grant);
+    test_scenario::return_shared(grant);
+    activate_at(&mut scenario, RECIPIENT, grant_id, pool_id, NOW);
+    scenario.next_tx(STRANGER);
+    let grant = take_grant(&scenario, grant_id);
+    assert!(grant.state() != &pending_state);
+    let active_state = *grant.state();
+    test_scenario::return_shared(grant);
+    sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT);
+    scenario.next_tx(STRANGER);
+    let grant = take_grant(&scenario, grant_id);
+    assert!(grant.state() != &pending_state);
+    assert!(grant.state() != &active_state);
+    assert!(grant.is_ended());
+    test_scenario::return_shared(grant);
+    test_scenario::end(scenario);
 }
 
 // === Address Changes ===

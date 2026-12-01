@@ -77,7 +77,7 @@ fun approve_id(world: &mut World, id: vector<u8>, sender: address, edition: u16,
     world.scenario.next_tx(sender);
     let audience = world.scenario.take_shared_by_id<RecordAudience>(world.audience_id);
     let ctx = world.scenario.ctx();
-    let access = record_access::new_for_testing(release(), edition, number, HOLDER, ctx);
+    let access = record_access::new_for_testing(release(), edition, number, HOLDER, ctx.epoch(), ctx);
     seal::seal_approve_for_testing(id, &audience, &access, ctx);
     destroy(access);
     ts::return_shared(audience);
@@ -211,5 +211,35 @@ fun half_open_bounds_are_accepted() {
     );
     set(&mut world, release(), rule);
     approve(&mut world, 9, 99);
+    finish(world);
+}
+
+#[test, expected_failure(abort_code = seal::EAccessExpired)]
+fun past_epoch_record_access_is_refused() {
+    let mut world = world();
+    set(&mut world, release(), open_rule());
+    let id = identity(world.audience_id);
+    world.scenario.next_epoch(HOLDER);
+    let audience = world.scenario.take_shared_by_id<RecordAudience>(world.audience_id);
+    let ctx = world.scenario.ctx();
+    let stale_access = record_access::new_for_testing(release(), 1, 1, HOLDER, 0, ctx);
+    seal::seal_approve_for_testing(id, &audience, &stale_access, ctx);
+    destroy(stale_access);
+    ts::return_shared(audience);
+    finish(world);
+}
+
+#[test]
+fun renewed_current_epoch_record_access_is_approved() {
+    let mut world = world();
+    set(&mut world, release(), open_rule());
+    let id = identity(world.audience_id);
+    world.scenario.next_epoch(HOLDER);
+    let audience = world.scenario.take_shared_by_id<RecordAudience>(world.audience_id);
+    let ctx = world.scenario.ctx();
+    let fresh_access = record_access::new_for_testing(release(), 1, 1, HOLDER, 1, ctx);
+    seal::seal_approve_for_testing(id, &audience, &fresh_access, ctx);
+    destroy(fresh_access);
+    ts::return_shared(audience);
     finish(world);
 }

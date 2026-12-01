@@ -6,6 +6,7 @@ module recording_transcode::recording_transcode;
 use miso_music::recording::{Recording, RecordingAdminCap};
 use ori::data::WalrusBlob;
 use recording_master::recording_master;
+use release_license::release_license;
 use sui::{dynamic_field as df, event::emit};
 
 // === Errors ===
@@ -16,6 +17,7 @@ const EUnencryptedTranscode: u64 = 2;
 const EEncryptedPreview: u64 = 3;
 const EInvalidRange: u64 = 4;
 const ETranscodeOfAnotherType: u64 = 5;
+const EReleaseAuthorized: u64 = 6;
 
 // === Structs ===
 
@@ -128,6 +130,8 @@ public fun remove_transcode<Transcoder>(
     master_blob_id: u256,
 ): RecordingTranscode<Transcoder> {
     let recording_id = object::id(recording);
+    let _ = recording.uid_mut(cap);
+    assert!(!release_license::has_any_release_authorization(recording), EReleaseAuthorized);
     let key = RecordingTranscodeKey(master_blob_id);
     let uid = recording.uid_mut(cap);
     assert!(df::exists(uid, key), ETranscodeNotFound);

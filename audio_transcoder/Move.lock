@@ -121,11 +121,29 @@ deps = { audio = "audio", audio_channel_layout = "audio_channel_layout", audio_f
 [pinned.testnet.audio_verifier]
 source = { local = "../audio_verifier" }
 use_environment = "testnet"
-manifest_digest = "595188961C279EAF77957D374D945B36C6AA8F004B2465111297F31C6D55FA41"
-deps = { audio = "audio", audio_channel_layout = "audio_channel_layout", audio_format_pcm = "audio_format_pcm", enclave = "enclave", ori = "ori", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "20D80A8965BC82644C4F0BA915D40AFF7D5A2DD0BD85A7FB020E7D9E3778B565"
+deps = { audio = "audio", audio_channel_layout = "audio_channel_layout", audio_format_pcm = "audio_format_pcm", enclave = "enclave", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.bps]
+source = { git = "https://github.com/unconfirmedlabs/bps.git", subdir = ".", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b" }
+use_environment = "testnet"
+manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
+deps = { std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.composition_share]
+source = { local = "../composition_share" }
+use_environment = "testnet"
+manifest_digest = "25D6439447DC84C41CC25786C611C065BE071CF8039F2812F66B1D3524B5FB2F"
+deps = { miso_music = "miso_music", share = "share", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.enclave]
 source = { local = "../enclave" }
+use_environment = "testnet"
+manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
+deps = { std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.hikida]
+source = { git = "https://github.com/unconfirmedlabs/hikida.git", subdir = ".", rev = "e245b09f5cee183500c1878d8b34d7bf1b85e20d" }
 use_environment = "testnet"
 manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
 deps = { std = "MoveStdlib", sui = "Sui" }
@@ -154,8 +172,32 @@ use_environment = "testnet"
 manifest_digest = "D3F75E1A31F9873D6B0468A87F072C6AF3F1835AD57143DF1AD8F80729C8238B"
 deps = { audio = "audio", enclave = "enclave", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
 
+[pinned.testnet.recording_share]
+source = { local = "../recording_share" }
+use_environment = "testnet"
+manifest_digest = "25D6439447DC84C41CC25786C611C065BE071CF8039F2812F66B1D3524B5FB2F"
+deps = { miso_music = "miso_music", share = "share", std = "MoveStdlib", sui = "Sui" }
+
 [pinned.testnet.recording_transcode]
 source = { local = "../recording_transcode" }
 use_environment = "testnet"
-manifest_digest = "955192434242271CC6C605F40D4486A68D4AFDF69977F8D06D889C40BAE2F0CA"
-deps = { audio = "audio", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "002246AC4847AA68A3F2F6E679D3646F49663F0614726BAC11B2BE8AD41278D6"
+deps = { audio = "audio", bps = "bps", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", release_license = "release_license", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.release_license]
+source = { local = "../release_license" }
+use_environment = "testnet"
+manifest_digest = "3089130EBA19F221BFC64AE5EF6F5A9CCA9C2D663199F143D9573119576FEC92"
+deps = { bps = "bps", hikida = "hikida", miso_music = "miso_music", royalty_pool = "royalty_pool", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.royalty_pool]
+source = { local = "../royalty_pool" }
+use_environment = "testnet"
+manifest_digest = "05ECEBBDF87C891ADB8C6EFF21B267DC0A2468B5EFDA38FAC4F1E6C55C99EBC1"
+deps = { composition_share = "composition_share", hikida = "hikida", miso_music = "miso_music", recording_share = "recording_share", share = "share", std = "MoveStdlib", sui = "Sui" }
+
+[pinned.testnet.share]
+source = { git = "https://github.com/unconfirmedlabs/share.git", subdir = ".", rev = "9cbd0ce1813ef45dfd30e87e00b7043d2de7071f" }
+use_environment = "testnet"
+manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
+deps = { std = "MoveStdlib", sui = "Sui" }

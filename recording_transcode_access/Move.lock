@@ -157,14 +157,14 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.testnet.record]
 source = { local = "../record" }
 use_environment = "testnet"
-manifest_digest = "EE7C542B6BB80ED26A033AD90B4F1378EA11CEC16BF23F58EBE9A8BB7B39E5EA"
-deps = { miso_music = "miso_music", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "5FFB4FFAF6F228D87A688360F757DD56B6D8767C25AA980F6F80F3130ED78CA6"
+deps = { bps = "bps", miso_music = "miso_music", release_license = "release_license", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.record_access]
 source = { local = "../record_access" }
 use_environment = "testnet"
-manifest_digest = "FFC67ACA33F4E96DC596E2CA6445DFB0EBA2207E4A0221921C0506BA8651C34A"
-deps = { record = "record", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "67CA58FC2263284A6F40691F83A2EDAC5BA1637E882B2EEB00BE58600897166A"
+deps = { bps = "bps", miso_music = "miso_music", record = "record", release_license = "release_license", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.recording_master]
 source = { local = "../recording_master" }
@@ -181,8 +181,8 @@ deps = { miso_music = "miso_music", share = "share", std = "MoveStdlib", sui = "
 [pinned.testnet.recording_transcode]
 source = { local = "../recording_transcode" }
 use_environment = "testnet"
-manifest_digest = "955192434242271CC6C605F40D4486A68D4AFDF69977F8D06D889C40BAE2F0CA"
-deps = { audio = "audio", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "002246AC4847AA68A3F2F6E679D3646F49663F0614726BAC11B2BE8AD41278D6"
+deps = { audio = "audio", bps = "bps", miso_music = "miso_music", ori = "ori", recording_master = "recording_master", release_license = "release_license", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.recording_transcode_access]
 source = { root = true }

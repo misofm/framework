@@ -171,15 +171,27 @@ fun lock_past_the_maximum_aborts() {
     scenario.end();
 }
 
-#[test]
-fun a_locked_item_is_lent_by_value_and_put_back() {
+#[test, expected_failure(abort_code = player_storage::ELocked)]
+fun borrow_while_locked_aborts() {
     let mut scenario = ts::begin(LISTENER);
     let (mut player, ticket_id) = player_with_ticket(scenario.ctx());
     let lock = player_storage::lock<Ticket, PlaytimeLock>(&mut player, ticket_id, PlaytimeLock());
     let (ticket, loan) = player_storage::borrow<Ticket>(&mut player, ticket_id);
+    player_storage::put_back(&mut player, ticket, loan);
+    destroy(lock);
+    destroy(player);
+    scenario.end();
+}
+
+#[test]
+fun unlocked_item_is_lent_by_value_and_put_back() {
+    let mut scenario = ts::begin(LISTENER);
+    let (mut player, ticket_id) = player_with_ticket(scenario.ctx());
+    let lock = player_storage::lock<Ticket, PlaytimeLock>(&mut player, ticket_id, PlaytimeLock());
+    player_storage::unlock(&mut player, ticket_id, lock);
+    let (ticket, loan) = player_storage::borrow<Ticket>(&mut player, ticket_id);
     assert_eq!(object::id(&ticket), ticket_id);
     player_storage::put_back(&mut player, ticket, loan);
-    player_storage::unlock(&mut player, ticket_id, lock);
     let ticket: Ticket = player_storage::withdraw(&mut player, ticket_id);
     assert_eq!(object::id(&ticket), ticket_id);
     destroy(ticket);

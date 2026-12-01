@@ -6,8 +6,12 @@ module party_name::party_name_tests;
 
 use miso_party::party;
 use party_name::party_name::{Self, PartyNameClearedEvent, PartyNameSetEvent};
-use std::unit_test::{assert_eq, destroy};
+use std::{string::String, unit_test::{assert_eq, destroy}};
 use sui::event::events_by_type;
+
+fun ascii_name(len: u64): String {
+    vector::tabulate!(len, |_| 97u8).to_string()
+}
 
 #[test]
 fun set_and_read_name() {
@@ -95,4 +99,24 @@ fun clear_name_with_wrong_cap_aborts() {
     destroy(cap);
     destroy(other);
     destroy(other_cap);
+}
+
+#[test]
+fun set_name_at_max_length_succeeds() {
+    let ctx = &mut tx_context::dummy();
+    let (mut p, cap) = party::new(ctx);
+    let max_name = ascii_name(200);
+    party_name::set_name(&mut p, &cap, max_name);
+    assert_eq!(*party_name::name(&p), max_name);
+    destroy(p);
+    destroy(cap);
+}
+
+#[test, expected_failure(abort_code = party_name::ENameTooLong)]
+fun set_name_exceeding_max_length_aborts() {
+    let ctx = &mut tx_context::dummy();
+    let (mut p, cap) = party::new(ctx);
+    party_name::set_name(&mut p, &cap, ascii_name(201));
+    destroy(p);
+    destroy(cap);
 }

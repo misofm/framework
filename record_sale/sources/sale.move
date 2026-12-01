@@ -13,7 +13,6 @@ use sui::{balance::Balance, clock, dynamic_field as df, event::emit};
 
 const EWrongRelease: u64 = 0;
 const EWrongPayment: u64 = 1;
-const ENoLicense: u64 = 2;
 const ENotAuthorized: u64 = 3;
 const ENoSale: u64 = 4;
 const ESaleExists: u64 = 5;
@@ -102,15 +101,12 @@ public fun is_started<Currency>(pressing: &Pressing): bool {
 public fun authorize<Currency>(
     pressing: &mut Pressing,
     cap: &PressingAdminCap,
-    release: &Release,
+    license: &ReleaseLicense,
     price: u64,
     starts_at_ms: u64,
 ) {
-    pressing.authorize_distributor<Witness>(cap);
-    let pressing_release_id = pressing.release_id();
+    pressing.authorize_distributor<Witness>(cap, license);
     let uid = pressing.uid_mut(cap);
-    assert!(object::id(release) == pressing_release_id, EWrongRelease);
-    assert!(release_license::has_license(release), ENoLicense);
     assert!(!df::exists(uid, RecordSaleKey()), ESaleExists);
     df::add(uid, RecordSaleKey(), RecordSale<Currency> { price, starts_at_ms });
     emit(SaleAuthorizedEvent<Currency> { pressing_id: uid.to_inner(), price, starts_at_ms });

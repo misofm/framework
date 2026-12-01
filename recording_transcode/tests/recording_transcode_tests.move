@@ -5,7 +5,8 @@
 module recording_transcode::recording_transcode_tests;
 
 use audio::audio::{Self, Audio};
-use miso_music::recording::{Self, Recording, RecordingAdminCap};
+use bps::bps;
+use miso_music::{recording::{Self, Recording, RecordingAdminCap}, release};
 use ori::{confidentiality, data::{Self, WalrusBlob}};
 use recording_master::recording_master;
 use recording_transcode::recording_transcode::{
@@ -15,6 +16,7 @@ use recording_transcode::recording_transcode::{
     RecordingTranscodeRemovedEvent,
     RecordingTranscodeSetEvent,
 };
+use release_license::release_license;
 use std::unit_test::{assert_eq, destroy};
 use sui::{dynamic_field, event::events_by_type};
 
@@ -221,4 +223,66 @@ fun remove_transcode_wrong_cap_aborts() {
     let _t = rt::remove_transcode<TestTranscoder>(&mut rec, &other_cap, MASTER);
     finish(rec, cap);
     finish(other, other_cap);
+}
+
+// === Release Authorization Protection (MISO-HIGH-04) ===
+
+#[test, expected_failure(abort_code = rt::EReleaseAuthorized)]
+fun remove_transcode_aborts_while_recording_has_release_authorization() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = recording_with_masters(ctx);
+    rt::add_transcode(&mut rec, &cap, MASTER, transcode(QUILT));
+    let (mut rel, rel_cap) = release::new_for_testing(vector[object::id(&rec)], ctx);
+    let mut license = release_license::new(&mut rel, &rel_cap, vector[bps::max()]);
+    license.authorize(&mut rec, &cap, &rel, vector[bps::max()]);
+    let _t = rt::remove_transcode<TestTranscoder>(&mut rec, &cap, MASTER);
+    destroy(license);
+    destroy(rel);
+    destroy(rel_cap);
+    finish(rec, cap);
+}
+
+#[test]
+fun remove_transcode_succeeds_after_pending_release_authorization_is_revoked() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = recording_with_masters(ctx);
+    rt::add_transcode(&mut rec, &cap, MASTER, transcode(QUILT));
+    let other_id = object::id_from_address(@0xBEEF);
+    let (mut rel, rel_cap) = release::new_for_testing(vector[object::id(&rec), other_id], ctx);
+    let splits = vector[bps::new(5_000), bps::new(5_000)];
+    let mut license = release_license::new(&mut rel, &rel_cap, splits);
+    license.authorize(&mut rec, &cap, &rel, splits);
+    license.revoke(&mut rec, &cap);
+    let removed = rt::remove_transcode<TestTranscoder>(&mut rec, &cap, MASTER);
+    assert_eq!(removed.data().blob_id(), QUILT);
+    assert!(!rt::has_transcode(&rec, MASTER));
+    destroy(removed);
+    destroy(license);
+    destroy(rel);
+    destroy(rel_cap);
+    finish(rec, cap);
+}
+
+#[test, expected_failure(abort_code = rt::EReleaseAuthorized)]
+fun remove_transcode_still_aborts_if_another_release_authorization_remains() {
+    let ctx = &mut tx_context::dummy();
+    let (mut rec, cap) = recording_with_masters(ctx);
+    rt::add_transcode(&mut rec, &cap, MASTER, transcode(QUILT));
+    let other_id = object::id_from_address(@0xBEEF);
+    let splits = vector[bps::new(5_000), bps::new(5_000)];
+    let (mut rel_a, cap_a) = release::new_for_testing(vector[object::id(&rec), other_id], ctx);
+    let (mut rel_b, cap_b) = release::new_for_testing(vector[object::id(&rec), other_id], ctx);
+    let mut license_a = release_license::new(&mut rel_a, &cap_a, splits);
+    let mut license_b = release_license::new(&mut rel_b, &cap_b, splits);
+    license_a.authorize(&mut rec, &cap, &rel_a, splits);
+    license_b.authorize(&mut rec, &cap, &rel_b, splits);
+    license_a.revoke(&mut rec, &cap);
+    let _t = rt::remove_transcode<TestTranscoder>(&mut rec, &cap, MASTER);
+    destroy(license_a);
+    destroy(license_b);
+    destroy(rel_a);
+    destroy(cap_a);
+    destroy(rel_b);
+    destroy(cap_b);
+    finish(rec, cap);
 }

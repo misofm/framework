@@ -7,7 +7,7 @@ module record_sale_allowance::record_sale_allowance_tests;
 use bps::bps;
 use miso_music::{recording, release::{Self, Release, ReleaseAdminCap}};
 use record::{pressing::{Self, Pressing, PressingAdminCap}, record::Record};
-use record_sale::sale;
+use record_sale::{sale, witness::Witness as SaleWitness};
 use record_sale_allowance::{record_sale_allowance, witness::Witness};
 use release_license::release_license::{Self, ReleaseLicense, ReleaseRevenueForwardedEvent};
 use std::{internal, string::String, type_name, unit_test::{assert_eq, destroy}};
@@ -77,11 +77,12 @@ fun share_sale(scenario: &mut Scenario, max_supply: u32) {
         &release_cap,
         vector[bps::new(6_667), bps::new(3_333)],
     );
+    license.approve_distributor<SaleWitness>(&release_cap);
     let splits = *license.splits();
     release_license::authorize(&mut license, &mut first, &first_cap, &release, splits);
     release_license::authorize(&mut license, &mut second, &second_cap, &release, splits);
     let (mut pressing, pressing_cap) = pressing::new(&mut release, &release_cap, 1, max_supply);
-    sale::authorize<USD>(&mut pressing, &pressing_cap, &release, PRICE, 0);
+    sale::authorize<USD>(&mut pressing, &pressing_cap, &license, PRICE, 0);
     release.share();
     license.share();
     pressing.share();

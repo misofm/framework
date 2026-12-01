@@ -5,6 +5,7 @@ module enclave::enclave;
 
 use std::bcs;
 use sui::{
+    clock,
     derived_object,
     dynamic_field,
     ed25519::ed25519_verify,
@@ -29,11 +30,16 @@ const EEnclaveNotRegistered: u64 = 10;
 const EStaleEnclave: u64 = 11;
 const ENotStale: u64 = 12;
 const EInvalidSignature: u64 = 13;
+const EStaleAttestation: u64 = 14;
+const EEnclaveRevoked: u64 = 15;
+const EEnclaveAlreadyRevoked: u64 = 16;
 
 // === Constants ===
 
 const PCR_LENGTH: u64 = 48;
 const PUBLIC_KEY_LENGTH: u64 = 32;
+const MAX_ATTESTATION_AGE_MS: u64 = 600_000;
+const MAX_ATTESTATION_CLOCK_SKEW_MS: u64 = 60_000;
 
 // === Structs ===
 
@@ -56,6 +62,8 @@ public struct IntentMessage<Payload: drop> has copy, drop {
 }
 
 public struct EnclaveKey(vector<u8>) has copy, drop, store;
+
+public struct RevokedEnclaveKey(vector<u8>) has copy, drop, store;
 
 public struct EnclavePolicyAdminCapKey() has copy, drop, store;
 
@@ -85,6 +93,11 @@ public struct EnclaveStaleRemovedEvent<phantom App> has copy, drop {
     version: u64,
 }
 
+public struct EnclaveRevokedEvent<phantom App> has copy, drop {
+    policy_id: ID,
+    pk: vector<u8>,
+}
+
 // === Public Functions ===
 
 public fun new<App: drop>(
@@ -101,6 +114,7 @@ public fun share<App: drop>(self: EnclavePolicy<App>) {
 
 public fun register<App: drop>(self: &mut EnclavePolicy<App>, document: NitroAttestationDocument) {
     let pk = self.load_pk(&document);
+    assert!(!self.is_revoked(pk), EEnclaveRevoked);
     let version = self.version;
     self.add(pk, version);
     emit(EnclaveRegisteredEvent<App> { policy_id: object::id(self), pk, version });
@@ -155,6 +169,10 @@ public fun is_registered<App: drop>(self: &EnclavePolicy<App>, pk: vector<u8>): 
     dynamic_field::exists(&self.id, EnclaveKey(pk))
 }
 
+public fun is_revoked<App: drop>(self: &EnclavePolicy<App>, pk: vector<u8>): bool {
+    dynamic_field::exists(&self.id, RevokedEnclaveKey(pk))
+}
+
 public fun registered_version<App: drop>(self: &EnclavePolicy<App>, pk: vector<u8>): u64 {
     assert!(self.is_registered(pk), EEnclaveNotRegistered);
     *dynamic_field::borrow(&self.id, EnclaveKey(pk))
@@ -190,6 +208,20 @@ public fun set_pcrs<App: drop>(
     });
 }
 
+public fun revoke<App: drop>(
+    self: &mut EnclavePolicy<App>,
+    cap: &EnclavePolicyAdminCap<App>,
+    pk: vector<u8>,
+) {
+    self.authorize(cap);
+    assert!(!self.is_revoked(pk), EEnclaveAlreadyRevoked);
+    if (self.is_registered(pk)) {
+        let _: u64 = self.remove(pk);
+    };
+    dynamic_field::add(&mut self.id, RevokedEnclaveKey(pk), true);
+    emit(EnclaveRevokedEvent<App> { policy_id: object::id(self), pk });
+}
+
 // === Private Functions ===
 
 fun create<App: drop>(ctx: &mut TxContext): (EnclavePolicy<App>, EnclavePolicyAdminCap<App>) {
@@ -220,6 +252,13 @@ fun remove<App: drop>(self: &mut EnclavePolicy<App>, pk: vector<u8>): u64 {
 }
 
 fun load_pk<App: drop>(self: &EnclavePolicy<App>, document: &NitroAttestationDocument): vector<u8> {
+    let now = clock::borrow().timestamp_ms();
+    let ts = *document.timestamp();
+    if (ts <= now) {
+        assert!(now - ts <= MAX_ATTESTATION_AGE_MS, EStaleAttestation);
+    } else {
+        assert!(ts - now <= MAX_ATTESTATION_CLOCK_SKEW_MS, EStaleAttestation);
+    };
     let entries = document.pcrs();
     let pcrs = Pcrs(pcr_at(entries, 0), pcr_at(entries, 1), pcr_at(entries, 2));
     assert!(pcrs == self.pcrs, EInvalidPcrs);
@@ -304,4 +343,11 @@ public fun enclave_stale_removed_fields_for_testing<App>(
     event: &EnclaveStaleRemovedEvent<App>,
 ): (ID, vector<u8>, u64) {
     (event.policy_id, event.pk, event.version)
+}
+
+#[test_only]
+public fun enclave_revoked_fields_for_testing<App>(
+    event: &EnclaveRevokedEvent<App>,
+): (ID, vector<u8>) {
+    (event.policy_id, event.pk)
 }

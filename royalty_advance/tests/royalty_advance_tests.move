@@ -411,6 +411,27 @@ fun accepted_grant_sweeps_to_the_provider() {
     test_scenario::end(scenario);
 }
 
+#[test]
+fun accepted_grant_reclaim_at_term_end_pays_provider_final_royalties() {
+    let mut scenario = begin();
+    let pool_id = new_pool<CURRENCY>(&mut scenario);
+    let offer_id = offer(&mut scenario, pool_id);
+    let grant_id = accept_with(&mut scenario, OWNER, offer_id, pool_id, SHARES, NOW);
+    deposit(&mut scenario, pool_id, 400);
+    next_at(&mut scenario, OWNER, NOW + DURATION);
+    let grant = take_grant(&scenario, grant_id);
+    let cap = owner_cap(&scenario, OWNER, grant_id);
+    let mut pool = take_pool<CURRENCY>(&scenario, pool_id);
+    let root = take_root(&scenario);
+    let stake = grant.reclaim(cap, &mut pool, &root);
+    assert_eq!(pool.pending_royalties(&stake), 0);
+    test_scenario::return_shared(root);
+    test_scenario::return_shared(pool);
+    destroy(stake);
+    assert_offer_settled(&mut scenario, 200, PAYMENT + 200);
+    test_scenario::end(scenario);
+}
+
 #[test, expected_failure(abort_code = royalty_advance::EWrongPool)]
 fun accept_rejects_another_works_pool_and_stake() {
     let mut scenario = begin();

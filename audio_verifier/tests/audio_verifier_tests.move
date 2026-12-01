@@ -4,12 +4,13 @@
 #[test_only]
 module audio_verifier::audio_verifier_tests;
 
-use audio::audio::Audio;
 use audio_channel_layout::audio_channel_layout::{Self, ChannelLayout};
 use audio_format_pcm::audio_format_pcm::{Self, Pcm};
 use audio_verifier::audio_verifier::{Self, AUDIO_VERIFIER, AudioVerifier, AudioVerifiedEvent};
 use enclave::enclave::{Self, EnclavePolicy, EnclavePolicyAdminCap};
+use miso_music::recording::{Self, Recording, RecordingAdminCap};
 use ori::confidentiality;
+use recording_master::recording_master;
 use std::{bcs, unit_test::{assert_eq, destroy}};
 use sui::{event, test_scenario};
 
@@ -26,6 +27,9 @@ const PCR: vector<u8> =
 const OTHER_PCR: vector<u8> =
     x"020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202";
 
+const RECORDING: address = @0x381dd9078c322a4663c392761a0211b527c127b29583851217f948d62131f409;
+const OTHER_RECORDING: address =
+    @0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0;
 const CHANNELS: u8 = 2;
 const BIT_DEPTH: u8 = 24;
 const SAMPLE_RATE_HZ: u32 = 48_000;
@@ -37,25 +41,28 @@ const SEALED_DEK: vector<u8> =
     x"5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
 
 const AUDIO_PAYLOAD: vector<u8> =
-    x"021880bb000000530700000000002011111111111111111111111111111111111111111111111111111111111111110200011f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100285e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
+    x"381dd9078c322a4663c392761a0211b527c127b29583851217f948d62131f409021880bb000000530700000000002011111111111111111111111111111111111111111111111111111111111111110200011f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100285e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
 const AUDIO_MESSAGE: vector<u8> =
-    x"0000dc207497010000021880bb000000530700000000002011111111111111111111111111111111111111111111111111111111111111110200011f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100285e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
+    x"0000dc207497010000381dd9078c322a4663c392761a0211b527c127b29583851217f948d62131f409021880bb000000530700000000002011111111111111111111111111111111111111111111111111111111111111110200011f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100285e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
 const AUDIO_SIGNATURE: vector<u8> =
-    x"b8f38b09320690b6fa3e9fdd2a2f95b4820a7a54932a453f152d74dd4f5241b65a09f597dbc950886ff4fab820a2121fff83fa9deb8d85af832dce613526c407";
+    x"bfd8d445c01a31bf4d6b4b84dc5dfa750f2988b5baac703565298de93ad38bdb9b62185113980baae15755320e74f0183b81ae37da2e1a47a2542e3b70d64206";
 const AUDIO_OTHER_INTENT_SIGNATURE: vector<u8> =
-    x"36ced283d9b9e97886d8b5f23c17c0232cd4818ac3d9afed81ab6fe5f4e6269edc95f38256e0cec037b0a952bf7d2e7b3cdb4b2ff13f03431b40ca2578a83007";
+    x"a00575a9cb1be8351195fa6314957bc94c1fc28763f3a0fbe929e3211b8f67e0b08c7b0266166d88f2c64374dfeebb10db821c25b38175c590ab0753a6b00407";
+const OTHER_RECORDING_SIGNATURE: vector<u8> =
+    x"135bae420a430120e58359951ee1be357424a8bad591251179a0cf194e44070ef8865af5864fe5f737802a3b62f59810daa8db8dd4860e6b44929eb1c7df980f";
 const SHORT_LAYOUT_SIGNATURE: vector<u8> =
-    x"ef7d46c3e3f87121aca6b4d0d1fd904be62a72c0649655e786ec443f9c6dc27d4dc826fa1fc0436a94bcb0b376651bc5ede7fdf2c6eba0277253b044525d4200";
+    x"5ce016f28c831f503ac1d3533619a7dac0430024066618af9d89dec31b930b526b2174199b04eeb0c9ece39198d3bce2adc1669a1089115e4b08b4a47b7c3e00";
 const REPEATED_SPEAKER_SIGNATURE: vector<u8> =
-    x"c8080431c17c85203dbc5080c9b709fb233b490a855d34b87ec10cb5208cd38709504441fcc8b029788c13d10951ab66b34472c1def4b7fd61700f4f9adcc80a";
+    x"1f4b0a76fc1bcce1e1eb58da39718764885bb2bd18f6772c13afb9a53eb3ff3ec95b605cc28af08a03041f40560f44c89b198780b9702ca2e93826749879ea07";
 const BAD_BIT_DEPTH_SIGNATURE: vector<u8> =
-    x"bec5c85627dc0ef01a4b588724b29a25c38241eb0257a2255875e2a45f68d2351487aed81ce8b3e5dcdaccdd58b6877b64bd1c2155a783c891a9c563f7262e00";
+    x"a4611cfbc3f1b5e464a55beec9fb2b661fe907073ea269edd3540fcc18bcfa798fd881d951be2ceec59fc07f7645a35039cade52a94288744402c17d291aa00e";
 const EMPTY_SEALED_DEK_SIGNATURE: vector<u8> =
-    x"f23b5828467bf4e0f3cba163a810ad6f65a73e82706f5647f3cefb4f89790be5e643d58e130f341c5971b7c5fe1fcd115b60c1622ad8828b529885d9375abf0e";
+    x"9d9f02b29c1a280acfde7e55f934a443ffcf54114f0d3a82bf8f917734bba2b15032f5e953ca17e486b1c66ff1dd8e39b4c62e15f2cb175cbe0f97eecf4e7700";
 
 // === Helpers ===
 
 public struct Facts has copy, drop {
+    recording_id: address,
     bit_depth: u8,
     samples_per_channel: u64,
     channel_layout: vector<u8>,
@@ -65,8 +72,16 @@ public struct Facts has copy, drop {
     signature: vector<u8>,
 }
 
+public struct World {
+    recording: Recording,
+    recording_cap: RecordingAdminCap,
+    policy: EnclavePolicy<AUDIO_VERIFIER>,
+    policy_cap: EnclavePolicyAdminCap<AUDIO_VERIFIER>,
+}
+
 fun signed(): Facts {
     Facts {
+        recording_id: RECORDING,
         bit_depth: BIT_DEPTH,
         samples_per_channel: SAMPLES_PER_CHANNEL,
         channel_layout: CHANNEL_LAYOUT,
@@ -77,21 +92,24 @@ fun signed(): Facts {
     }
 }
 
-fun policy(
-    ctx: &mut TxContext,
-): (EnclavePolicy<AUDIO_VERIFIER>, EnclavePolicyAdminCap<AUDIO_VERIFIER>) {
-    let (mut policy, cap) = enclave::new_for_testing<AUDIO_VERIFIER>(ctx);
-    policy.set_pcrs(&cap, PCR, PCR, PCR);
+fun world(ctx: &mut TxContext): World {
+    let (recording, recording_cap) = recording::new_for_testing(
+        object::id_from_address(@0xC0FFEE),
+        ctx,
+    );
+    let (mut policy, policy_cap) = enclave::new_for_testing<AUDIO_VERIFIER>(ctx);
+    policy.set_pcrs(&policy_cap, PCR, PCR, PCR);
     policy.register_for_testing(PK, POLICY_VERSION);
-    (policy, cap)
+    World { recording, recording_cap, policy, policy_cap }
 }
 
-fun verify(
-    policy: &EnclavePolicy<AUDIO_VERIFIER>,
-    facts: Facts,
-): Audio<AudioVerifier, Pcm, ChannelLayout> {
+fun verify(world: &mut World, facts: Facts) {
+    let World { recording, recording_cap, policy, .. } = world;
     audio_verifier::verify_audio(
         policy,
+        recording,
+        recording_cap,
+        facts.recording_id,
         CHANNELS,
         facts.bit_depth,
         SAMPLE_RATE_HZ,
@@ -103,15 +121,21 @@ fun verify(
         facts.pk,
         facts.timestamp_ms,
         facts.signature,
-    )
+    );
+}
+
+fun finish(world: World) {
+    let World { recording, recording_cap, policy, policy_cap } = world;
+    destroy(recording);
+    destroy(recording_cap);
+    destroy(policy);
+    destroy(policy_cap);
 }
 
 fun verify_with(facts: Facts) {
-    let ctx = &mut tx_context::dummy();
-    let (policy, cap) = policy(ctx);
-    destroy(verify(&policy, facts));
-    destroy(policy);
-    destroy(cap);
+    let mut world = world(&mut tx_context::dummy());
+    verify(&mut world, facts);
+    finish(world);
 }
 
 // === Layout ===
@@ -133,6 +157,7 @@ fun init_shares_an_unset_policy_and_sends_its_cap() {
 #[test]
 fun audio_payload_bcs_matches_the_signed_vector() {
     let payload = audio_verifier::new_audio_payload_for_testing(
+        RECORDING,
         CHANNELS,
         BIT_DEPTH,
         SAMPLE_RATE_HZ,
@@ -159,10 +184,14 @@ fun the_blob_id_is_its_little_endian_bytes() {
 // === Verify Audio ===
 
 #[test]
-fun verify_audio_returns_the_signed_facts() {
-    let ctx = &mut tx_context::dummy();
-    let (policy, cap) = policy(ctx);
-    let audio = verify(&policy, signed());
+fun verify_audio_attaches_the_signed_facts_to_the_recording() {
+    let mut world = world(&mut tx_context::dummy());
+    assert_eq!(object::id(&world.recording).to_address(), RECORDING);
+    verify(&mut world, signed());
+    let audio = recording_master::master<AudioVerifier, Pcm, ChannelLayout>(
+        &world.recording,
+        BLOB_ID,
+    );
     let format = audio.format();
     assert_eq!(format.channels(), CHANNELS);
     assert_eq!(format.bit_depth(), BIT_DEPTH);
@@ -173,22 +202,24 @@ fun verify_audio_returns_the_signed_facts() {
     assert_eq!(*audio.layout().speakers(), CHANNEL_LAYOUT);
     assert_eq!(audio.data().blob_id(), BLOB_ID);
     assert_eq!(*audio.data().blob_confidentiality().sealed_dek(), SEALED_DEK);
-    destroy(audio);
-    destroy(policy);
-    destroy(cap);
+    finish(world);
 }
 
 #[test]
 fun verify_audio_emits_the_verification_and_the_facts() {
-    let ctx = &mut tx_context::dummy();
-    let (policy, cap) = policy(ctx);
-    let audio = verify(&policy, signed());
+    let mut world = world(&mut tx_context::dummy());
+    verify(&mut world, signed());
+    let audio = recording_master::master<AudioVerifier, Pcm, ChannelLayout>(
+        &world.recording,
+        BLOB_ID,
+    );
     let events = event::events_by_type<AudioVerifiedEvent>();
     assert_eq!(events.length(), 1);
     let (
         pk,
         policy_version,
         verified_at_ms,
+        recording_id,
         format,
         layout,
         data,
@@ -196,6 +227,7 @@ fun verify_audio_emits_the_verification_and_the_facts() {
     assert_eq!(pk, PK);
     assert_eq!(policy_version, POLICY_VERSION);
     assert_eq!(verified_at_ms, SIGNED_AT_MS);
+    assert_eq!(recording_id, object::id(&world.recording));
     assert_eq!(format, *audio.format());
     assert_eq!(layout, *audio.layout());
     assert_eq!(data, *audio.data());
@@ -210,23 +242,53 @@ fun verify_audio_emits_the_verification_and_the_facts() {
         ),
     );
     assert_eq!(layout, audio_channel_layout::new(CHANNEL_LAYOUT));
-    assert_eq!(event::num_events(), 3);
-    destroy(audio);
-    destroy(policy);
-    destroy(cap);
+    finish(world);
 }
 
-#[test]
-fun the_same_signature_verifies_again() {
+#[test, expected_failure(abort_code = recording_master::EMasterAlreadyAdded)]
+fun the_same_signature_cannot_attach_twice() {
+    let mut world = world(&mut tx_context::dummy());
+    verify(&mut world, signed());
+    verify(&mut world, signed());
+    finish(world);
+}
+
+#[test, expected_failure(abort_code = audio_verifier::EWrongRecording)]
+fun verify_audio_rejects_facts_signed_for_another_recording() {
+    let mut facts = signed();
+    facts.recording_id = OTHER_RECORDING;
+    facts.signature = OTHER_RECORDING_SIGNATURE;
+    verify_with(facts);
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun verify_audio_rejects_a_foreign_recording_cap() {
     let ctx = &mut tx_context::dummy();
-    let (policy, cap) = policy(ctx);
-    let first = verify(&policy, signed());
-    let second = verify(&policy, signed());
-    assert_eq!(*first.data(), *second.data());
-    destroy(first);
-    destroy(second);
-    destroy(policy);
-    destroy(cap);
+    let mut world = world(ctx);
+    let (_other, other_cap) = recording::new_for_testing(
+        object::id_from_address(@0xBEEF),
+        ctx,
+    );
+    audio_verifier::verify_audio(
+        &world.policy,
+        &mut world.recording,
+        &other_cap,
+        RECORDING,
+        CHANNELS,
+        BIT_DEPTH,
+        SAMPLE_RATE_HZ,
+        SAMPLES_PER_CHANNEL,
+        PCM_DIGEST,
+        CHANNEL_LAYOUT,
+        BLOB_ID,
+        SEALED_DEK,
+        PK,
+        SIGNED_AT_MS,
+        AUDIO_SIGNATURE,
+    );
+    destroy(_other);
+    destroy(other_cap);
+    finish(world);
 }
 
 // === Signature Aborts ===
@@ -278,13 +340,12 @@ fun verify_audio_rejects_the_facts_signed_under_another_intent() {
 
 #[test, expected_failure(abort_code = enclave::EInvalidSignature)]
 fun verify_audio_rejects_another_enclave_key() {
-    let ctx = &mut tx_context::dummy();
-    let (mut policy, _cap) = policy(ctx);
-    policy.register_for_testing(OTHER_PK, POLICY_VERSION);
+    let mut world = world(&mut tx_context::dummy());
+    world.policy.register_for_testing(OTHER_PK, POLICY_VERSION);
     let mut facts = signed();
     facts.pk = OTHER_PK;
-    destroy(verify(&policy, facts));
-    abort
+    verify(&mut world, facts);
+    finish(world);
 }
 
 #[test, expected_failure(abort_code = enclave::EEnclaveNotRegistered)]
@@ -296,11 +357,11 @@ fun verify_audio_rejects_an_unregistered_key() {
 
 #[test, expected_failure(abort_code = enclave::EStaleEnclave)]
 fun verify_audio_rejects_a_key_from_a_retired_image() {
-    let ctx = &mut tx_context::dummy();
-    let (mut policy, cap) = policy(ctx);
-    policy.set_pcrs(&cap, PCR, PCR, OTHER_PCR);
-    destroy(verify(&policy, signed()));
-    abort
+    let mut world = world(&mut tx_context::dummy());
+    let World { policy, policy_cap, .. } = &mut world;
+    policy.set_pcrs(policy_cap, PCR, PCR, OTHER_PCR);
+    verify(&mut world, signed());
+    finish(world);
 }
 
 // === Fact Aborts ===

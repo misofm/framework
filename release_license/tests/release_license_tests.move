@@ -14,12 +14,14 @@ use release_license::release_license::{
     ReleaseLicense,
     ReleaseLicenseCreatedEvent,
     ReleaseLicenseAuthorizedEvent,
+    ReleaseLicenseDistributorApprovedEvent,
+    ReleaseLicenseDistributorRemovedEvent,
     ReleaseLicenseSplitsSetEvent,
     ReleaseAuthorizationGrantedEvent,
     ReleaseAuthorizationRevokedEvent,
     ReleaseRevenueForwardedEvent,
 };
-use std::{u64, u8, unit_test::{assert_eq, destroy}};
+use std::{type_name, u64, u8, unit_test::{assert_eq, destroy}};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
     balance,
@@ -34,6 +36,10 @@ const ARTIST: address = @0xA1;
 public struct USD() has drop;
 
 public struct EUR() has drop;
+
+public struct DistributorA() has drop;
+
+public struct DistributorB() has drop;
 
 // === Helpers ===
 
@@ -985,4 +991,232 @@ fun revoke_wrong_recording_cap_aborts() {
     destroy(release_cap);
     destroy(license);
     ts.end();
+}
+
+// === Recording Authorization Count (MISO-HIGH-04) ===
+
+#[test]
+fun recording_authorization_count_tracks_multiple_releases_and_revokes() {
+    let mut ts = begin();
+    let (mut recording, recording_cap) = new_recording(&mut ts);
+    assert!(!release_license::has_any_release_authorization(&recording));
+    assert_eq!(release_license::release_authorization_count(&recording), 0);
+
+    let other_id = id_of(ts.ctx().fresh_object_address());
+    let (mut release_a, cap_a) = new_release(&mut ts, vector[object::id(&recording), other_id]);
+    let (mut release_b, cap_b) = new_release(&mut ts, vector[object::id(&recording), other_id]);
+    let mut license_a = release_license::new(
+        &mut release_a,
+        &cap_a,
+        splits(vector[5_000, 5_000]),
+    );
+    let mut license_b = release_license::new(
+        &mut release_b,
+        &cap_b,
+        splits(vector[5_000, 5_000]),
+    );
+
+    release_license::authorize(
+        &mut license_a,
+        &mut recording,
+        &recording_cap,
+        &release_a,
+        splits(vector[5_000, 5_000]),
+    );
+    assert!(release_license::has_any_release_authorization(&recording));
+    assert_eq!(release_license::release_authorization_count(&recording), 1);
+
+    release_license::authorize(
+        &mut license_b,
+        &mut recording,
+        &recording_cap,
+        &release_b,
+        splits(vector[5_000, 5_000]),
+    );
+    assert!(release_license::has_any_release_authorization(&recording));
+    assert_eq!(release_license::release_authorization_count(&recording), 2);
+
+    release_license::revoke(&mut license_a, &mut recording, &recording_cap);
+    assert!(release_license::has_any_release_authorization(&recording));
+    assert_eq!(release_license::release_authorization_count(&recording), 1);
+
+    release_license::revoke(&mut license_b, &mut recording, &recording_cap);
+    assert!(!release_license::has_any_release_authorization(&recording));
+    assert_eq!(release_license::release_authorization_count(&recording), 0);
+
+    destroy(recording);
+    destroy(recording_cap);
+    destroy(license_a);
+    destroy(license_b);
+    destroy(release_a);
+    destroy(cap_a);
+    destroy(release_b);
+    destroy(cap_b);
+    ts.end();
+}
+
+// === Dust Starvation Prevention (MISO-MED-02) ===
+
+#[test]
+fun dust_threshold_waits_until_every_nonzero_split_receives_at_least_one_unit() {
+    let mut ts = begin();
+    let (release, cap, license) = licensed(&mut ts, vector[1, 9_999]);
+    // 0, 10, 100, and 9_999 all give track 0 (1 bps) zero units, so redemption must wait.
+    assert!(license.is_below_dust_threshold_for_testing(0));
+    assert!(license.is_below_dust_threshold_for_testing(10));
+    assert!(license.is_below_dust_threshold_for_testing(100));
+    assert!(license.is_below_dust_threshold_for_testing(9_999));
+    // At 10_000, track 0 gets 1 and track 1 gets 9_999.
+    assert!(!license.is_below_dust_threshold_for_testing(10_000));
+    destroy(license);
+    destroy(release);
+    destroy(cap);
+    ts.end();
+}
+
+#[test]
+fun dust_threshold_handles_even_splits_and_zero_bps_tracks() {
+    let mut ts = begin();
+    let (release_a, cap_a, license_a) = licensed(&mut ts, vector[3_333, 3_333, 3_334]);
+    assert!(license_a.is_below_dust_threshold_for_testing(0));
+    assert!(license_a.is_below_dust_threshold_for_testing(2));
+    // 3 * 3_333 / 10_000 == 0, while 3 * 3_334 / 10_000 == 1 -> must still wait!
+    assert!(license_a.is_below_dust_threshold_for_testing(3));
+    assert!(!license_a.is_below_dust_threshold_for_testing(4));
+
+    let (release_b, cap_b, license_b) = licensed(&mut ts, vector[0, 10_000, 0]);
+    assert!(license_b.is_below_dust_threshold_for_testing(0));
+    assert!(!license_b.is_below_dust_threshold_for_testing(1));
+    assert!(!license_b.is_below_dust_threshold_for_testing(100));
+
+    destroy(license_a);
+    destroy(release_a);
+    destroy(cap_a);
+    destroy(license_b);
+    destroy(release_b);
+    destroy(cap_b);
+    ts.end();
+}
+
+// === Approved Distributors (MISO-MED-07) ===
+
+#[test]
+fun approve_and_remove_distributor_round_trip() {
+    let mut ts = begin();
+    let (release, cap, mut license) = licensed(&mut ts, vector[5_000, 5_000]);
+    assert!(license.approved_distributors().is_empty());
+    assert!(!license.is_distributor_approved<DistributorA>());
+
+    license.approve_distributor<DistributorA>(&cap);
+    assert!(license.is_distributor_approved<DistributorA>());
+    assert!(!license.is_distributor_approved<DistributorB>());
+    assert_eq!(license.approved_distributors().length(), 1);
+    assert!(license.approved_distributors().contains(&type_name::with_defining_ids<DistributorA>()));
+
+    let approved = events_by_type<ReleaseLicenseDistributorApprovedEvent<DistributorA>>();
+    assert_eq!(approved.length(), 1);
+    let (
+        release_id,
+        license_id,
+    ) = release_license::release_license_distributor_approved_fields_for_testing(&approved[0]);
+    assert_eq!(release_id, object::id(&release));
+    assert_eq!(license_id, object::id(&license));
+
+    license.remove_distributor<DistributorA>(&cap);
+    assert!(!license.is_distributor_approved<DistributorA>());
+    assert!(license.approved_distributors().is_empty());
+
+    let removed = events_by_type<ReleaseLicenseDistributorRemovedEvent<DistributorA>>();
+    assert_eq!(removed.length(), 1);
+    let (
+        release_id,
+        license_id,
+    ) = release_license::release_license_distributor_removed_fields_for_testing(&removed[0]);
+    assert_eq!(release_id, object::id(&release));
+    assert_eq!(license_id, object::id(&license));
+
+    destroy(license);
+    destroy(release);
+    destroy(cap);
+    ts.end();
+}
+
+#[test]
+fun distributors_unlock_again_when_every_authorization_is_revoked() {
+    let mut ts = begin();
+    let (mut recordings, caps, release, cap, mut license) = licensed_recordings(
+        &mut ts,
+        vector[5_000, 5_000],
+    );
+    authorize_track(&mut license, &release, &mut recordings, &caps, 0);
+    revoke_track(&mut license, &mut recordings, &caps, 0);
+    license.approve_distributor<DistributorA>(&cap);
+    assert!(license.is_distributor_approved<DistributorA>());
+    destroy(recordings);
+    destroy(caps);
+    destroy(license);
+    destroy(release);
+    destroy(cap);
+    ts.end();
+}
+
+#[test, expected_failure(abort_code = release_license::ESplitsLocked)]
+fun approve_distributor_locks_at_the_first_authorization() {
+    let mut ts = begin();
+    let (mut recordings, caps, release, cap, mut license) = licensed_recordings(
+        &mut ts,
+        vector[5_000, 5_000],
+    );
+    authorize_track(&mut license, &release, &mut recordings, &caps, 0);
+    license.approve_distributor<DistributorA>(&cap);
+    abort
+}
+
+#[test, expected_failure(abort_code = release_license::ESplitsLocked)]
+fun remove_distributor_locks_at_the_first_authorization() {
+    let mut ts = begin();
+    let (mut recordings, caps, release, cap, mut license) = licensed_recordings(
+        &mut ts,
+        vector[5_000, 5_000],
+    );
+    license.approve_distributor<DistributorA>(&cap);
+    authorize_track(&mut license, &release, &mut recordings, &caps, 0);
+    license.remove_distributor<DistributorA>(&cap);
+    abort
+}
+
+#[test, expected_failure(abort_code = release_license::EDistributorAlreadyApproved)]
+fun approve_distributor_twice_aborts() {
+    let mut ts = begin();
+    let (_release, cap, mut license) = licensed(&mut ts, vector[10_000]);
+    license.approve_distributor<DistributorA>(&cap);
+    license.approve_distributor<DistributorA>(&cap);
+    abort
+}
+
+#[test, expected_failure(abort_code = release_license::EDistributorNotApproved)]
+fun remove_unapproved_distributor_aborts() {
+    let mut ts = begin();
+    let (_release, cap, mut license) = licensed(&mut ts, vector[10_000]);
+    license.remove_distributor<DistributorA>(&cap);
+    abort
+}
+
+#[test, expected_failure(abort_code = release_license::EUnauthorized)]
+fun foreign_cap_cannot_approve_distributor() {
+    let mut ts = begin();
+    let (_release, _cap, mut license) = licensed(&mut ts, vector[10_000]);
+    let (_other, other_cap, _other_license) = licensed(&mut ts, vector[10_000]);
+    license.approve_distributor<DistributorA>(&other_cap);
+    abort
+}
+
+#[test, expected_failure(abort_code = release_license::EUnauthorized)]
+fun foreign_cap_cannot_remove_distributor() {
+    let mut ts = begin();
+    let (_release, cap, mut license) = licensed(&mut ts, vector[10_000]);
+    license.approve_distributor<DistributorA>(&cap);
+    let (_other, other_cap, _other_license) = licensed(&mut ts, vector[10_000]);
+    license.remove_distributor<DistributorA>(&other_cap);
+    abort
 }

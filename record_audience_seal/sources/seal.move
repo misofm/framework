@@ -12,6 +12,7 @@ use sui::bcs;
 const EWrongAudience: u64 = 0;
 const ENotOwner: u64 = 1;
 const ENoMatchingRule: u64 = 2;
+const EAccessExpired: u64 = 3;
 
 // === Private Functions ===
 
@@ -26,6 +27,7 @@ entry fun seal_approve(
     id.peel_u256();
     assert!(id.into_remainder_bytes().is_empty(), EWrongAudience);
     assert!(access.owner() == ctx.sender(), ENotOwner);
+    assert!(access.claimed_epoch() == ctx.epoch(), EAccessExpired);
     let admitted = audience.admits(access.release_id(), access.edition(), access.number());
     assert!(admitted, ENoMatchingRule);
 }

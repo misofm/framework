@@ -14,7 +14,6 @@ const EPluginNotAuthorized: u64 = 2;
 const EPluginsRemain: u64 = 3;
 const EVaultEmpty: u64 = 4;
 const EWrongCapability: u64 = 5;
-const EVaultNotEmpty: u64 = 6;
 
 // === Structs ===
 
@@ -71,10 +70,6 @@ public struct PluginRevokedEvent<phantom Cap, phantom Witness> has copy, drop {
     vault_id: ID,
     vaulted_cap_id: ID,
     authorized_plugin_count: u64,
-}
-
-public struct VaultDestroyedEvent has copy, drop {
-    vault_id: ID,
 }
 
 // === Init Function ===
@@ -235,18 +230,6 @@ public fun borrow_as_admin<Cap: key + store>(
     (vaulted_cap, receipt)
 }
 
-public fun destroy<Cap: key + store>(self: Vault<Cap>, cap: VaultAdminCap<Cap>) {
-    self.authorize(&cap);
-    assert!(self.authorized_plugins.is_empty(), EPluginsRemain);
-    assert!(self.vaulted_cap.is_none(), EVaultNotEmpty);
-    let Vault { mut id, vaulted_cap, .. } = self;
-    let VaultAdminCap { id: cap_id, vault_id } = cap;
-    vaulted_cap.destroy_none();
-    derived_object::release(&mut id, cap_id);
-    id.delete();
-    emit(VaultDestroyedEvent { vault_id });
-}
-
 // === Private Functions ===
 
 fun authorize<Cap: key + store>(self: &Vault<Cap>, cap: &VaultAdminCap<Cap>) {
@@ -306,9 +289,4 @@ public fun plugin_revoked_fields_for_testing<Cap, Witness>(
     event: &PluginRevokedEvent<Cap, Witness>,
 ): (ID, ID, u64) {
     (event.vault_id, event.vaulted_cap_id, event.authorized_plugin_count)
-}
-
-#[test_only]
-public fun vault_destroyed_fields_for_testing(event: &VaultDestroyedEvent): ID {
-    event.vault_id
 }

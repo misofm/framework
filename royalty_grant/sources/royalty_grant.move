@@ -27,6 +27,17 @@ const EWrongPool: u64 = 14;
 
 // === Structs ===
 
+public enum GrantState has copy, drop, store {
+    Pending,
+    Active {
+        activated_at_ms: u64,
+        ends_at_ms: Option<u64>,
+    },
+    Ended {
+        ended_at_ms: u64,
+    },
+}
+
 public struct RoyaltyGrant<phantom Currency> has key {
     id: UID,
     pool_id: ID,
@@ -38,8 +49,7 @@ public struct RoyaltyGrant<phantom Currency> has key {
     repaid_value: u64,
     remainder: u16,
     duration_ms: Option<u64>,
-    activated_at_ms: Option<u64>,
-    ends_at_ms: Option<u64>,
+    state: GrantState,
 }
 
 public struct RoyaltyGrantOwnerCap has key, store {
@@ -109,9 +119,14 @@ public struct RoyaltyGrantReclaimedEvent has copy, drop {
     stake_id: ID,
 }
 
+public struct RoyaltyGrantEndedEvent has copy, drop {
+    grant_id: ID,
+    ended_at_ms: u64,
+}
+
 public struct RoyaltyGrantWaivedEvent has copy, drop {
     grant_id: ID,
-    ends_at_ms: u64,
+    ended_at_ms: u64,
 }
 
 public struct RoyaltyGrantOwnerSetEvent has copy, drop {
@@ -175,8 +190,7 @@ public fun new<Currency>(
         repaid_value: 0,
         remainder: 0,
         duration_ms,
-        activated_at_ms: option::none(),
-        ends_at_ms: option::none(),
+        state: GrantState::Pending,
     };
     (grant, owner_cap)
 }
@@ -202,7 +216,7 @@ public fun activate<Currency>(
     ctx: &mut TxContext,
 ): RoyaltyGrantRecipientCap {
     assert!(object::id(pool) == self.pool_id, EWrongPool);
-    assert!(self.activated_at_ms.is_none(), ENotPending);
+    assert!(self.is_pending(), ENotPending);
     assert!(ctx.sender() == self.recipient, ENotRecipient);
     pool.settle(root);
     assert!(pool.pending_royalties(&self.stake) == 0, EPendingRoyalties);
@@ -226,11 +240,23 @@ public fun sweep<Currency>(
     let value = royalties.value();
     if (value == 0) {
         royalties.destroy_zero();
+        if (self.is_expired()) self.end();
         return 0
     };
-    let recipient_value = if (self.activated_at_ms.is_none() || self.is_reclaimable()) 0
-    else self.accrue(value).min(self.remaining_value().destroy_or!(value));
-    if (self.repayment_value.is_some()) self.repaid_value = self.repaid_value + recipient_value;
+    let (recipient_value, should_end) = match (self.state) {
+        GrantState::Active { ends_at_ms, .. } => {
+            let recipient_value = self
+                .accrue(value)
+                .min(self.remaining_value().destroy_or!(value));
+            if (self.repayment_value.is_some()) {
+                self.repaid_value = self.repaid_value + recipient_value;
+            };
+            let repaid = self.repayment_value.is_some_and!(|v| self.repaid_value == *v);
+            let expired = ends_at_ms.is_some_and!(|e| clock::borrow().timestamp_ms() >= *e);
+            (recipient_value, repaid || expired)
+        },
+        GrantState::Pending | GrantState::Ended { .. } => (0, false),
+    };
     let owner_value = value - recipient_value;
     if (recipient_value > 0) royalties.split(recipient_value).send_funds(self.recipient);
     if (owner_value > 0) royalties.send_funds(self.owner) else royalties.destroy_zero();
@@ -243,11 +269,12 @@ public fun sweep<Currency>(
         owner_value,
         repaid_value: self.repaid_value,
     });
+    if (should_end) self.end();
     value
 }
 
 public fun buyout<Currency>(self: &mut RoyaltyGrant<Currency>, payment: Balance<Currency>) {
-    assert!(self.activated_at_ms.is_some(), ENotActive);
+    assert!(!self.is_pending(), ENotActive);
     assert!(!self.is_reclaimable(), EAlreadyReclaimable);
     let value = payment.value();
     assert!(value == self.remaining_value().destroy_or!(abort ENoRepaymentValue), EWrongBuyout);
@@ -258,6 +285,7 @@ public fun buyout<Currency>(self: &mut RoyaltyGrant<Currency>, payment: Balance<
         recipient: self.recipient,
         value,
     });
+    self.end();
 }
 
 public fun destroy_recipient_cap(cap: RoyaltyGrantRecipientCap) {
@@ -318,21 +346,60 @@ public fun duration_ms<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
     self.duration_ms
 }
 
+public fun state<Currency>(self: &RoyaltyGrant<Currency>): &GrantState {
+    &self.state
+}
+
+public fun is_pending<Currency>(self: &RoyaltyGrant<Currency>): bool {
+    match (self.state) {
+        GrantState::Pending => true,
+        _ => false,
+    }
+}
+
 public fun is_active<Currency>(self: &RoyaltyGrant<Currency>): bool {
-    self.activated_at_ms.is_some()
+    match (self.state) {
+        GrantState::Active { .. } => true,
+        _ => false,
+    }
+}
+
+public fun is_ended<Currency>(self: &RoyaltyGrant<Currency>): bool {
+    match (self.state) {
+        GrantState::Ended { .. } => true,
+        _ => false,
+    }
 }
 
 public fun activated_at_ms<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
-    self.activated_at_ms
+    match (self.state) {
+        GrantState::Active { activated_at_ms, .. } => option::some(activated_at_ms),
+        _ => option::none(),
+    }
 }
 
 public fun ends_at_ms<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
-    self.ends_at_ms
+    match (self.state) {
+        GrantState::Active { ends_at_ms, .. } => ends_at_ms,
+        _ => option::none(),
+    }
+}
+
+public fun ended_at_ms<Currency>(self: &RoyaltyGrant<Currency>): Option<u64> {
+    match (self.state) {
+        GrantState::Ended { ended_at_ms } => option::some(ended_at_ms),
+        _ => option::none(),
+    }
 }
 
 public fun is_reclaimable<Currency>(self: &RoyaltyGrant<Currency>): bool {
-    self.repayment_value.is_some_and!(|repayment_value| self.repaid_value == *repayment_value)
-        || self.ends_at_ms.is_some_and!(|ends_at_ms| clock::borrow().timestamp_ms() >= *ends_at_ms)
+    match (self.state) {
+        GrantState::Pending => false,
+        GrantState::Active { ends_at_ms, .. } => {
+            ends_at_ms.is_some_and!(|ends_at_ms| clock::borrow().timestamp_ms() >= *ends_at_ms)
+        },
+        GrantState::Ended { .. } => true,
+    }
 }
 
 public fun derive_owner_cap_address<Currency>(self: &RoyaltyGrant<Currency>): address {
@@ -371,7 +438,7 @@ public fun cancel<Currency>(
 ): RoyaltyPoolStake {
     let grant_id = object::id(&self);
     assert!(cap.grant_id == grant_id, EUnauthorized);
-    assert!(self.activated_at_ms.is_none(), ENotPending);
+    assert!(self.is_pending(), ENotPending);
     let RoyaltyGrant { mut id, stake, .. } = self;
     let RoyaltyGrantOwnerCap { id: cap_id, grant_id: _ } = cap;
     emit(RoyaltyGrantCancelledEvent { grant_id, stake_id: object::id(&stake) });
@@ -381,12 +448,16 @@ public fun cancel<Currency>(
 }
 
 public fun reclaim<Currency>(
-    self: RoyaltyGrant<Currency>,
+    mut self: RoyaltyGrant<Currency>,
     cap: RoyaltyGrantOwnerCap,
+    pool: &mut RoyaltyPool<Currency>,
+    root: &AccumulatorRoot,
 ): RoyaltyPoolStake {
     let grant_id = object::id(&self);
     assert!(cap.grant_id == grant_id, EUnauthorized);
+    assert!(object::id(pool) == self.pool_id, EWrongPool);
     assert!(self.is_reclaimable(), ENotReclaimable);
+    self.sweep(pool, root);
     let RoyaltyGrant { mut id, stake, .. } = self;
     let RoyaltyGrantOwnerCap { id: cap_id, grant_id: _ } = cap;
     emit(RoyaltyGrantReclaimedEvent { grant_id, stake_id: object::id(&stake) });
@@ -399,9 +470,9 @@ public fun waive<Currency>(self: &mut RoyaltyGrant<Currency>, cap: &RoyaltyGrant
     let grant_id = object::id(self);
     assert!(cap.grant_id == grant_id, EUnauthorized);
     assert!(!self.is_reclaimable(), EAlreadyReclaimable);
-    let ends_at_ms = clock::borrow().timestamp_ms();
-    self.ends_at_ms = option::some(ends_at_ms);
-    emit(RoyaltyGrantWaivedEvent { grant_id, ends_at_ms });
+    let ended_at_ms = clock::borrow().timestamp_ms();
+    emit(RoyaltyGrantWaivedEvent { grant_id, ended_at_ms });
+    self.end();
 }
 
 public fun set_owner<Currency>(
@@ -433,8 +504,7 @@ public fun set_recipient<Currency>(
 fun start<Currency>(self: &mut RoyaltyGrant<Currency>): RoyaltyGrantRecipientCap {
     let now = clock::borrow().timestamp_ms();
     let ends_at_ms = self.duration_ms.map!(|duration_ms| now.saturating_add(duration_ms));
-    self.activated_at_ms = option::some(now);
-    self.ends_at_ms = ends_at_ms;
+    self.state = GrantState::Active { activated_at_ms: now, ends_at_ms };
     let grant_id = object::id(self);
     emit(RoyaltyGrantActivatedEvent {
         grant_id,
@@ -445,6 +515,21 @@ fun start<Currency>(self: &mut RoyaltyGrant<Currency>): RoyaltyGrantRecipientCap
     RoyaltyGrantRecipientCap {
         id: derived_object::claim(&mut self.id, RoyaltyGrantRecipientCapKey()),
         grant_id,
+    }
+}
+
+fun end<Currency>(self: &mut RoyaltyGrant<Currency>) {
+    let ended_at_ms = clock::borrow().timestamp_ms();
+    self.state = GrantState::Ended { ended_at_ms };
+    emit(RoyaltyGrantEndedEvent { grant_id: object::id(self), ended_at_ms });
+}
+
+fun is_expired<Currency>(self: &RoyaltyGrant<Currency>): bool {
+    match (self.state) {
+        GrantState::Active { ends_at_ms, .. } => {
+            ends_at_ms.is_some_and!(|ends_at_ms| clock::borrow().timestamp_ms() >= *ends_at_ms)
+        },
+        _ => false,
     }
 }
 
@@ -529,8 +614,13 @@ public fun royalty_grant_reclaimed_fields_for_testing(
 }
 
 #[test_only]
+public fun royalty_grant_ended_fields_for_testing(event: &RoyaltyGrantEndedEvent): (ID, u64) {
+    (event.grant_id, event.ended_at_ms)
+}
+
+#[test_only]
 public fun royalty_grant_waived_fields_for_testing(event: &RoyaltyGrantWaivedEvent): (ID, u64) {
-    (event.grant_id, event.ends_at_ms)
+    (event.grant_id, event.ended_at_ms)
 }
 
 #[test_only]

@@ -11,6 +11,7 @@ use enclave::enclave::{
     EnclavePolicyCreatedEvent,
     EnclavePolicyPcrsSetEvent,
     EnclaveRegisteredEvent,
+    EnclaveRevokedEvent,
     EnclaveStaleRemovedEvent,
 };
 use std::{bcs, string::String, unit_test::{assert_eq, destroy}};
@@ -54,6 +55,9 @@ const ADMIN_CAP_ADDRESS: address =
     @0xfb736ac551114c0bfcc0aa556c173dfb7b1312f94a1cbdee2ac40fccc4702b51;
 
 const ATTESTED_AT_MS: u64 = 1_744_684_007_462;
+const DOC_TIMESTAMP_MS: u64 = 1_744_683_923_696;
+const MAX_ATTESTATION_AGE_MS: u64 = 600_000;
+const MAX_ATTESTATION_CLOCK_SKEW_MS: u64 = 60_000;
 const ATTESTED_PK: vector<u8> = x"e8e62201dbe293b703c759f653107acbc2c911fa1d2e66f2c747bec95971a2af";
 const OTHER_PK: vector<u8> = x"ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
 const SIGNED_AT_MS: u64 = 1_744_683_300_000;
@@ -65,8 +69,12 @@ const ATTESTATION: vector<u8> =
 // === Helpers ===
 
 fun begin(): Scenario {
+    begin_at(ATTESTED_AT_MS)
+}
+
+fun begin_at(timestamp_ms: u64): Scenario {
     test_scenario::begin_with_context(
-        test_scenario::ctx_builder_from_sender(ADMIN).set_clock_timestamp(ATTESTED_AT_MS),
+        test_scenario::ctx_builder_from_sender(ADMIN).set_clock_timestamp(timestamp_ms),
     )
 }
 
@@ -504,4 +512,122 @@ fun rollback_re_registers_the_same_attestation_without_reboot() {
     destroy(policy);
     destroy(cap);
     scenario.end();
+}
+
+// === Freshness & Revocation ===
+
+#[test]
+fun register_accepts_attestation_at_max_age_boundary() {
+    let mut scenario = begin_at(DOC_TIMESTAMP_MS + MAX_ATTESTATION_AGE_MS);
+    let (mut policy, cap) = configured_policy(&mut scenario);
+    policy.register(document());
+    assert!(policy.is_registered(ATTESTED_PK));
+    destroy(policy);
+    destroy(cap);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = enclave::EStaleAttestation)]
+fun register_rejects_stale_attestation() {
+    let mut scenario = begin_at(DOC_TIMESTAMP_MS + MAX_ATTESTATION_AGE_MS + 1);
+    let (mut policy, _cap) = configured_policy(&mut scenario);
+    policy.register(document());
+    abort
+}
+
+#[test]
+fun register_accepts_attestation_within_clock_skew() {
+    let mut scenario = begin_at(DOC_TIMESTAMP_MS - MAX_ATTESTATION_CLOCK_SKEW_MS);
+    let (mut policy, cap) = configured_policy(&mut scenario);
+    policy.register(document());
+    assert!(policy.is_registered(ATTESTED_PK));
+    destroy(policy);
+    destroy(cap);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = enclave::EStaleAttestation)]
+fun register_rejects_attestation_too_far_in_future() {
+    let mut scenario = begin_at(DOC_TIMESTAMP_MS - MAX_ATTESTATION_CLOCK_SKEW_MS - 1);
+    let (mut policy, _cap) = configured_policy(&mut scenario);
+    policy.register(document());
+    abort
+}
+
+#[test]
+fun revoke_removes_registered_key_and_emits_event() {
+    let mut scenario = begin();
+    let (mut policy, cap) = registered_policy(&mut scenario);
+    assert!(!policy.is_revoked(ATTESTED_PK));
+    policy.revoke(&cap, ATTESTED_PK);
+    assert!(!policy.is_registered(ATTESTED_PK));
+    assert!(policy.is_revoked(ATTESTED_PK));
+    let events = event::events_by_type<EnclaveRevokedEvent<ENCLAVE_TESTS>>();
+    assert_eq!(events.length(), 1);
+    let (policy_id, pk) = enclave::enclave_revoked_fields_for_testing(&events[0]);
+    assert_eq!(policy_id, object::id(&policy));
+    assert_eq!(pk, ATTESTED_PK);
+    destroy(policy);
+    destroy(cap);
+    scenario.end();
+}
+
+#[test]
+fun revoke_marks_unregistered_key_revoked() {
+    let mut scenario = begin();
+    let (mut policy, cap) = configured_policy(&mut scenario);
+    assert!(!policy.is_registered(ATTESTED_PK));
+    policy.revoke(&cap, ATTESTED_PK);
+    assert!(policy.is_revoked(ATTESTED_PK));
+    assert!(!policy.is_registered(ATTESTED_PK));
+    destroy(policy);
+    destroy(cap);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = enclave::EEnclaveNotRegistered)]
+fun revoked_key_cannot_verify_signatures() {
+    let mut scenario = begin();
+    let (mut policy, cap) = registered_policy(&mut scenario);
+    policy.revoke(&cap, ATTESTED_PK);
+    verify(&policy, 0, 13);
+    abort
+}
+
+#[test, expected_failure(abort_code = enclave::EEnclaveRevoked)]
+fun revoked_key_cannot_re_register() {
+    let mut scenario = begin();
+    let (mut policy, cap) = registered_policy(&mut scenario);
+    policy.revoke(&cap, ATTESTED_PK);
+    policy.register(document());
+    abort
+}
+
+#[test, expected_failure(abort_code = enclave::EEnclaveRevoked)]
+fun revoked_key_cannot_re_register_even_after_pcr_rollback() {
+    let mut scenario = begin();
+    let (mut policy, cap) = registered_policy(&mut scenario);
+    policy.revoke(&cap, ATTESTED_PK);
+    policy.set_pcrs(&cap, PCR0, PCR1, OTHER_PCR);
+    policy.set_pcrs(&cap, PCR0, PCR1, PCR2);
+    policy.register(document());
+    abort
+}
+
+#[test, expected_failure(abort_code = enclave::EEnclaveAlreadyRevoked)]
+fun revoke_rejects_already_revoked_key() {
+    let mut scenario = begin();
+    let (mut policy, cap) = registered_policy(&mut scenario);
+    policy.revoke(&cap, ATTESTED_PK);
+    policy.revoke(&cap, ATTESTED_PK);
+    abort
+}
+
+#[test, expected_failure(abort_code = enclave::EUnauthorized)]
+fun revoke_rejects_another_policys_cap() {
+    let mut scenario = begin();
+    let (mut policy, _cap) = registered_policy(&mut scenario);
+    let (_other, other_cap) = enclave::new_for_testing<ENCLAVE_TESTS>(scenario.ctx());
+    policy.revoke(&other_cap, ATTESTED_PK);
+    abort
 }

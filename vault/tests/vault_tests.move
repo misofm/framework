@@ -16,7 +16,6 @@ use vault::{
         VaultCapabilityRestoredEvent,
         VaultCapabilityWithdrawnEvent,
         VaultCreatedEvent,
-        VaultDestroyedEvent,
         VaultRegistryCreatedEvent,
         VaultRegistry,
     },
@@ -753,101 +752,5 @@ fun empty_vault_cannot_receive_a_return() {
     discard(vault_b);
     discard(cap_a);
     discard(vault_a);
-    discard(registry);
-}
-
-// === Destruction ===
-
-#[test]
-fun empty_vault_is_destroyed_with_its_cap_and_emits() {
-    let ctx = &mut tx_context::dummy();
-    let (registry, mut vault, cap) = fixture(ctx);
-    let vault_id = object::id(&vault);
-    let vaulted_cap = vault.withdraw_vaulted_cap(&cap);
-    destroy_vaulted_cap(vaulted_cap);
-    let events_before = event::num_events();
-    vault.destroy(cap);
-    assert_eq!(event::num_events(), events_before + 1);
-    let destroyed = event::events_by_type<VaultDestroyedEvent>();
-    assert_eq!(destroyed.length(), 1);
-    assert_eq!(vault::vault_destroyed_fields_for_testing(&destroyed[0]), vault_id);
-    discard(registry);
-}
-
-#[test]
-fun shared_vault_is_destroyed_by_value() {
-    let owner = @0xA;
-    let mut scenario = test_scenario::begin(owner);
-    vault::init_for_testing(scenario.ctx());
-    scenario.next_tx(owner);
-    let mut registry = scenario.take_shared<VaultRegistry>();
-    let (vault, cap) = new_vault(&mut registry, scenario.ctx());
-    let vault_id = object::id(&vault);
-    let cap_id = object::id(&cap);
-    test_scenario::return_shared(registry);
-    vault.share();
-    transfer::public_transfer(cap, owner);
-    scenario.next_tx(owner);
-    let mut vault = scenario.take_shared<Vault<TestCap>>();
-    let cap = scenario.take_from_sender<VaultAdminCap<TestCap>>();
-    destroy_vaulted_cap(vault.withdraw_vaulted_cap(&cap));
-    vault.destroy(cap);
-    let destroyed = event::events_by_type<VaultDestroyedEvent>();
-    let effects = scenario.next_tx(owner);
-    let deleted = test_scenario::deleted(&effects);
-    assert!(deleted.contains(&vault_id));
-    assert!(deleted.contains(&cap_id));
-    assert_eq!(deleted.length(), 4);
-    assert_eq!(vault::vault_destroyed_fields_for_testing(&destroyed[0]), vault_id);
-    scenario.end();
-}
-
-#[test, expected_failure(abort_code = derived_object::ESharedObjectRelease)]
-fun shared_admin_cap_cannot_destroy_vault() {
-    let owner = @0xA;
-    let mut scenario = test_scenario::begin(owner);
-    vault::init_for_testing(scenario.ctx());
-    scenario.next_tx(owner);
-    let mut registry = scenario.take_shared<VaultRegistry>();
-    let (mut vault, cap) = new_vault(&mut registry, scenario.ctx());
-    test_scenario::return_shared(registry);
-    destroy_vaulted_cap(vault.withdraw_vaulted_cap(&cap));
-    transfer::public_share_object(cap);
-    vault.share();
-    scenario.next_tx(owner);
-    let vault = scenario.take_shared<Vault<TestCap>>();
-    let cap = scenario.take_shared<VaultAdminCap<TestCap>>();
-    vault.destroy(cap);
-    scenario.end();
-}
-
-#[test, expected_failure(abort_code = vault::EVaultNotEmpty)]
-fun vault_holding_its_capability_cannot_be_destroyed() {
-    let ctx = &mut tx_context::dummy();
-    let (registry, vault, cap) = fixture(ctx);
-    vault.destroy(cap);
-    discard(registry);
-}
-
-#[test, expected_failure(abort_code = vault::EPluginsRemain)]
-fun vault_with_an_authorized_plugin_cannot_be_destroyed() {
-    let ctx = &mut tx_context::dummy();
-    let (registry, mut vault, cap) = fixture(ctx);
-    authorize(&mut vault, &cap);
-    vault.destroy(cap);
-    discard(registry);
-}
-
-#[test, expected_failure(abort_code = vault::EUnauthorized)]
-fun foreign_admin_cap_cannot_destroy_vault() {
-    let ctx = &mut tx_context::dummy();
-    let mut registry = vault::new_registry_for_testing(ctx);
-    let (mut vault_a, cap_a) = new_vault(&mut registry, ctx);
-    let (vault_b, cap_b) = new_vault(&mut registry, ctx);
-    let vaulted_cap = vault_a.withdraw_vaulted_cap(&cap_a);
-    vault_a.destroy(cap_b);
-    discard(vaulted_cap);
-    discard(cap_a);
-    discard(vault_b);
     discard(registry);
 }

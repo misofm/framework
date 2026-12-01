@@ -115,8 +115,8 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.testnet.record]
 source = { local = "../record" }
 use_environment = "testnet"
-manifest_digest = "EE7C542B6BB80ED26A033AD90B4F1378EA11CEC16BF23F58EBE9A8BB7B39E5EA"
-deps = { miso_music = "miso_music", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "5FFB4FFAF6F228D87A688360F757DD56B6D8767C25AA980F6F80F3130ED78CA6"
+deps = { bps = "bps", miso_music = "miso_music", release_license = "release_license", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.record_sale]
 source = { root = true }

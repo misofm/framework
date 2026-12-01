@@ -52,7 +52,7 @@ const PREVIEW_START: u64 = 0;
 const PREVIEW_END: u64 = 240_000;
 const PREVIEW_BLOB_ID: u256 = 0x5050505050505050505050505050505050505050505050505050505050505050;
 const MASTER_SIGNATURE: vector<u8> =
-    x"b8f38b09320690b6fa3e9fdd2a2f95b4820a7a54932a453f152d74dd4f5241b65a09f597dbc950886ff4fab820a2121fff83fa9deb8d85af832dce613526c407";
+    x"bfd8d445c01a31bf4d6b4b84dc5dfa750f2988b5baac703565298de93ad38bdb9b62185113980baae15755320e74f0183b81ae37da2e1a47a2542e3b70d64206";
 
 const TRANSCODE_PAYLOAD: vector<u8> =
     x"381dd9078c322a4663c392761a0211b527c127b29583851217f948d62131f4091f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201002011111111111111111111111111111111111111111111111111111111111111114f4e4d4c4b4a494847464544434241403f3e3d3c3b3a39383736353433323130285e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e000000000000000080a90300000000005050505050505050505050505050505050505050505050505050505050505050";
@@ -114,8 +114,11 @@ fun recording_with_master(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
         ctx,
     );
     let (verifier, verifier_cap) = policy<AUDIO_VERIFIER>(ctx);
-    let master = audio_verifier::verify_audio(
+    audio_verifier::verify_audio(
         &verifier,
+        &mut recording,
+        &cap,
+        RECORDING,
         2,
         24,
         48_000,
@@ -128,7 +131,6 @@ fun recording_with_master(ctx: &mut TxContext): (Recording, RecordingAdminCap) {
         SIGNED_AT_MS,
         MASTER_SIGNATURE,
     );
-    recording_master::add_master(&mut recording, &cap, master);
     destroy(verifier);
     destroy(verifier_cap);
     (recording, cap)

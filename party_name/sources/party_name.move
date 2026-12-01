@@ -11,6 +11,11 @@ use sui::{dynamic_field as df, event::emit};
 
 const EEmptyName: u64 = 0;
 const ENoName: u64 = 1;
+const ENameTooLong: u64 = 2;
+
+// === Constants ===
+
+const MAX_NAME_LENGTH: u64 = 200;
 
 // === Structs ===
 
@@ -42,6 +47,7 @@ public fun name(party: &Party): &String {
 
 public fun set_name(party: &mut Party, cap: &PartyAdminCap, name: String) {
     assert!(!name.is_empty(), EEmptyName);
+    assert!(name.length() <= MAX_NAME_LENGTH, ENameTooLong);
     let party_id = object::id(party);
     let uid = party.uid_mut(cap);
     if (df::exists(uid, PartyNameKey())) {

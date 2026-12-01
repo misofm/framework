@@ -27,6 +27,10 @@ public struct Token has key, store {
     id: UID,
 }
 
+public struct ObjectAccount has key {
+    id: UID,
+}
+
 public struct Created has copy, drop {
     escrow_id: ID,
     nonce: u64,
@@ -470,4 +474,136 @@ fun burn_of_a_live_recipient_cap_aborts() {
     let created = send(&mut scenario, SENDER, token_id, RECIPIENT);
     burn(&mut scenario, RECIPIENT, &created);
     abort
+}
+
+// === Receive caps at object addresses ===
+
+fun create_object_account(scenario: &mut Scenario, creator: address): ID {
+    scenario.next_tx(creator);
+    let account = ObjectAccount { id: object::new(scenario.ctx()) };
+    let account_id = object::id(&account);
+    transfer::share_object(account);
+    account_id
+}
+
+#[test]
+fun object_recipient_can_receive_cap_and_accept() {
+    let mut scenario = setup();
+    let account_id = create_object_account(&mut scenario, RECIPIENT);
+    let account_addr = account_id.to_address();
+    let token_id = mint(&mut scenario, SENDER);
+    let created = send(&mut scenario, SENDER, token_id, account_addr);
+
+    scenario.next_tx(RECIPIENT);
+    let mut registry = scenario.take_shared<EscrowRegistry>();
+    let mut account = scenario.take_shared_by_id<ObjectAccount>(account_id);
+    let ticket = ts::receiving_ticket_by_id<EscrowRecipientCap<Token>>(created.recipient_cap_id);
+    let cap = escrow::receive_recipient_cap(&mut account.id, ticket);
+    escrow::accept(&mut registry, cap);
+    ts::return_shared(account);
+    ts::return_shared(registry);
+
+    complete(&mut scenario, SENDER, &created);
+    assert!(owns(&mut scenario, account_addr, token_id));
+    assert!(!is_escrowed(&mut scenario, token_id));
+    scenario.end();
+}
+
+#[test]
+fun object_recipient_can_receive_cap_and_decline() {
+    let mut scenario = setup();
+    let account_id = create_object_account(&mut scenario, RECIPIENT);
+    let account_addr = account_id.to_address();
+    let token_id = mint(&mut scenario, SENDER);
+    let created = send(&mut scenario, SENDER, token_id, account_addr);
+
+    scenario.next_tx(RECIPIENT);
+    let mut registry = scenario.take_shared<EscrowRegistry>();
+    let mut account = scenario.take_shared_by_id<ObjectAccount>(account_id);
+    let ticket = ts::receiving_ticket_by_id<EscrowRecipientCap<Token>>(created.recipient_cap_id);
+    let cap = escrow::receive_recipient_cap(&mut account.id, ticket);
+    escrow::decline(&mut registry, cap);
+    assert!(registry.borrow<Token>(token_id).state().is_declined());
+    ts::return_shared(account);
+    ts::return_shared(registry);
+
+    cancel(&mut scenario, SENDER, &created);
+    assert!(owns(&mut scenario, SENDER, token_id));
+    assert!(!is_escrowed(&mut scenario, token_id));
+    scenario.end();
+}
+
+#[test]
+fun object_recipient_can_receive_cap_and_burn() {
+    let mut scenario = setup();
+    let account_id = create_object_account(&mut scenario, RECIPIENT);
+    let account_addr = account_id.to_address();
+    let token_id = mint(&mut scenario, SENDER);
+    let created = send(&mut scenario, SENDER, token_id, account_addr);
+
+    cancel(&mut scenario, SENDER, &created);
+
+    scenario.next_tx(RECIPIENT);
+    let registry = scenario.take_shared<EscrowRegistry>();
+    let mut account = scenario.take_shared_by_id<ObjectAccount>(account_id);
+    let ticket = ts::receiving_ticket_by_id<EscrowRecipientCap<Token>>(created.recipient_cap_id);
+    let cap = escrow::receive_recipient_cap(&mut account.id, ticket);
+    escrow::burn_recipient_cap(&registry, cap);
+    let events = event::events_by_type<EscrowRecipientCapBurnedEvent>();
+    assert_eq!(events.length(), 1);
+    let (escrow_id, item_id, nonce, recipient_cap_id) =
+        escrow::escrow_recipient_cap_burned_fields_for_testing(&events[0]);
+    assert_eq!(escrow_id, created.escrow_id);
+    assert_eq!(item_id, token_id);
+    assert_eq!(nonce, 0);
+    assert_eq!(recipient_cap_id, created.recipient_cap_id);
+    ts::return_shared(account);
+    ts::return_shared(registry);
+    scenario.end();
+}
+
+#[test]
+fun object_sender_can_receive_cap_and_complete() {
+    let mut scenario = setup();
+    let account_id = create_object_account(&mut scenario, SENDER);
+    let account_addr = account_id.to_address();
+    let token_id = mint(&mut scenario, account_addr);
+    let created = send(&mut scenario, account_addr, token_id, RECIPIENT);
+
+    accept(&mut scenario, RECIPIENT, &created);
+
+    scenario.next_tx(SENDER);
+    let mut registry = scenario.take_shared<EscrowRegistry>();
+    let mut account = scenario.take_shared_by_id<ObjectAccount>(account_id);
+    let ticket = ts::receiving_ticket_by_id<EscrowSenderCap<Token>>(created.sender_cap_id);
+    let cap = escrow::receive_sender_cap(&mut account.id, ticket);
+    escrow::complete(&mut registry, cap);
+    ts::return_shared(account);
+    ts::return_shared(registry);
+
+    assert!(owns(&mut scenario, RECIPIENT, token_id));
+    assert!(!is_escrowed(&mut scenario, token_id));
+    scenario.end();
+}
+
+#[test]
+fun object_sender_can_receive_cap_and_cancel() {
+    let mut scenario = setup();
+    let account_id = create_object_account(&mut scenario, SENDER);
+    let account_addr = account_id.to_address();
+    let token_id = mint(&mut scenario, account_addr);
+    let created = send(&mut scenario, account_addr, token_id, RECIPIENT);
+
+    scenario.next_tx(SENDER);
+    let mut registry = scenario.take_shared<EscrowRegistry>();
+    let mut account = scenario.take_shared_by_id<ObjectAccount>(account_id);
+    let ticket = ts::receiving_ticket_by_id<EscrowSenderCap<Token>>(created.sender_cap_id);
+    let cap = escrow::receive_sender_cap(&mut account.id, ticket);
+    escrow::cancel(&mut registry, cap);
+    ts::return_shared(account);
+    ts::return_shared(registry);
+
+    assert!(owns(&mut scenario, account_addr, token_id));
+    assert!(!is_escrowed(&mut scenario, token_id));
+    scenario.end();
 }

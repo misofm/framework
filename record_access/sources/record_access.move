@@ -18,6 +18,7 @@ public struct RecordAccess has key {
     edition: u16,
     number: u32,
     owner: address,
+    claimed_epoch: u64,
 }
 
 public struct RecordAccessKey() has copy, drop, store;
@@ -31,12 +32,14 @@ public struct RecordAccessCreatedEvent has copy, drop {
     edition: u16,
     number: u32,
     owner: address,
+    claimed_epoch: u64,
 }
 
 public struct RecordAccessClaimedEvent has copy, drop {
     record_access_id: ID,
     record_id: ID,
     owner: address,
+    claimed_epoch: u64,
 }
 
 // === Public Functions ===
@@ -44,12 +47,14 @@ public struct RecordAccessClaimedEvent has copy, drop {
 public fun new(mut record: Record, ctx: &mut TxContext): Record {
     let record_id = object::id(&record);
     let owner = ctx.sender();
+    let claimed_epoch = ctx.epoch();
     let access = RecordAccess {
         id: derived_object::claim(record.uid_mut(), RecordAccessKey()),
         release_id: record.release_id(),
         edition: record.edition(),
         number: record.number(),
         owner,
+        claimed_epoch,
     };
     emit(RecordAccessCreatedEvent {
         record_access_id: object::id(&access),
@@ -58,6 +63,7 @@ public fun new(mut record: Record, ctx: &mut TxContext): Record {
         edition: access.edition,
         number: access.number,
         owner,
+        claimed_epoch,
     });
     transfer::share_object(access);
     record
@@ -67,9 +73,16 @@ public fun claim(self: &mut RecordAccess, record: Record, ctx: &mut TxContext): 
     let record_id = object::id(&record);
     assert!(object::id(self).to_address() == derive_address(record_id), EWrongRecord);
     let owner = ctx.sender();
-    if (self.owner != owner) {
+    let claimed_epoch = ctx.epoch();
+    if (self.owner != owner || self.claimed_epoch != claimed_epoch) {
         self.owner = owner;
-        emit(RecordAccessClaimedEvent { record_access_id: object::id(self), record_id, owner });
+        self.claimed_epoch = claimed_epoch;
+        emit(RecordAccessClaimedEvent {
+            record_access_id: object::id(self),
+            record_id,
+            owner,
+            claimed_epoch,
+        });
     };
     record
 }
@@ -92,6 +105,10 @@ public fun owner(self: &RecordAccess): address {
     self.owner
 }
 
+public fun claimed_epoch(self: &RecordAccess): u64 {
+    self.claimed_epoch
+}
+
 public fun derive_address(record_id: ID): address {
     derived_object::derive_address(record_id, RecordAccessKey())
 }
@@ -104,15 +121,16 @@ public fun new_for_testing(
     edition: u16,
     number: u32,
     owner: address,
+    claimed_epoch: u64,
     ctx: &mut TxContext,
 ): RecordAccess {
-    RecordAccess { id: object::new(ctx), release_id, edition, number, owner }
+    RecordAccess { id: object::new(ctx), release_id, edition, number, owner, claimed_epoch }
 }
 
 #[test_only]
 public fun record_access_created_fields_for_testing(
     event: &RecordAccessCreatedEvent,
-): (ID, ID, ID, u16, u32, address) {
+): (ID, ID, ID, u16, u32, address, u64) {
     (
         event.record_access_id,
         event.record_id,
@@ -120,12 +138,13 @@ public fun record_access_created_fields_for_testing(
         event.edition,
         event.number,
         event.owner,
+        event.claimed_epoch,
     )
 }
 
 #[test_only]
 public fun record_access_claimed_fields_for_testing(
     event: &RecordAccessClaimedEvent,
-): (ID, ID, address) {
-    (event.record_access_id, event.record_id, event.owner)
+): (ID, ID, address, u64) {
+    (event.record_access_id, event.record_id, event.owner, event.claimed_epoch)
 }

@@ -4,6 +4,7 @@
 module record::pressing;
 
 use miso_music::release::{Release, ReleaseAdminCap};
+use release_license::release_license::ReleaseLicense;
 use std::type_name::{Self, TypeName};
 use sui::{derived_object, event::emit, vec_set::{Self, VecSet}};
 
@@ -16,6 +17,8 @@ const EDistributorNotAuthorized: u64 = 3;
 const EMaxSupplyReached: u64 = 4;
 const EPreviousEditionNotFound: u64 = 5;
 const EDistributorAlreadyAuthorized: u64 = 6;
+const EWrongReleaseLicense: u64 = 7;
+const EDistributorNotApproved: u64 = 8;
 
 // === Structs ===
 
@@ -147,8 +150,14 @@ public fun new(
     (pressing, admin_cap)
 }
 
-public fun authorize_distributor<Distributor: drop>(self: &mut Pressing, cap: &PressingAdminCap) {
+public fun authorize_distributor<Distributor: drop>(
+    self: &mut Pressing,
+    cap: &PressingAdminCap,
+    license: &ReleaseLicense,
+) {
     self.authorize(cap);
+    assert!(license.release_id() == self.release_id, EWrongReleaseLicense);
+    assert!(license.is_distributor_approved<Distributor>(), EDistributorNotApproved);
     let distributor = type_name::with_defining_ids<Distributor>();
     assert!(!self.distributors.contains(&distributor), EDistributorAlreadyAuthorized);
     self.distributors.insert(distributor);

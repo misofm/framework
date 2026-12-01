@@ -47,6 +47,8 @@ escrow = { git = "https://github.com/misofm/framework.git", subdir = "escrow", r
 | `complete(registry, sender_cap)` | From Accepted: removes and releases the escrow, deletes the sender cap and sends the item to `recipient` | `EWrongState` |
 | `cancel(registry, sender_cap)` | From any state: removes and releases the escrow, deletes the sender cap and sends the item back to `sender` | none |
 | `burn_recipient_cap(registry, recipient_cap)` | Deletes a recipient cap whose escrow was cancelled: no escrow of the item exists, or the one that does has another nonce | `EEscrowPending` |
+| `receive_recipient_cap(parent, receiving)` | Receives a soulbound `EscrowRecipientCap<Item>` sent to an object's address (requires `&mut UID` of that object) | none |
+| `receive_sender_cap(parent, receiving)` | Receives a soulbound `EscrowSenderCap<Item>` sent to an object's address (requires `&mut UID` of that object) | none |
 
 ### Views
 
@@ -131,10 +133,11 @@ None beyond the Sui framework and Move stdlib (`derived_object`,
   some packages authorize with a reference to a capability, and a public
   `&Item` would let anyone use an escrowed capability. Clients read the escrow
   object's contents off-chain.
-- **Account addresses only.** Caps have no `store`, so an object address (a
-  Party, a Player) can never receive one: a recipient that is an object can
-  never accept, and the sender can only cancel. The sender is always the
-  transaction signer.
+- **Object addresses can receive soulbound caps.** Caps have no `store`, so
+  they cannot be transferred onward, but an object address (such as a `Party`
+  or `Player`) that exposes `&mut UID` to its owner can receive a cap sent to
+  its address via `receive_recipient_cap` or `receive_sender_cap` and pass it
+  to `accept`, `decline`, `burn_recipient_cap`, `complete`, or `cancel`.
 - **Objects sent to the escrow's address are not recoverable** through this
   package; it has no receive function.
 - **The registry is one shared object.** Every write takes it mutably, so all

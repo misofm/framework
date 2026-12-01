@@ -9,7 +9,7 @@ clear emits the party ID; equal replacements and absent clears are silent.
 ## What it stores
 
 - Key: `PartyNameKey()` (unit struct — one name per party).
-- Value: `String`, at least 1 byte. Length is not capped on-chain.
+- Value: `String`, 1 to 200 bytes (`MAX_NAME_LENGTH = 200`).
 - `set_name` replaces in place. `clear_name` removes the dynamic field
   (storage reclaimed) and is a no-op when no name is set.
 
@@ -22,7 +22,7 @@ with `EUnauthorized` at `miso_party::party`.
 
 | Function | Description | Aborts |
 |---|---|---|
-| `set_name(party, cap, name)` | Create or replace the name; a changed value emits `PartyNameSetEvent` | `EEmptyName` (checked before authorization); wrong cap at `miso_party::party` |
+| `set_name(party, cap, name)` | Create or replace the name; a changed value emits `PartyNameSetEvent` | `EEmptyName`, `ENameTooLong` (checked before authorization); wrong cap at `miso_party::party` |
 | `clear_name(party, cap)` | Remove the name and emit `PartyNameClearedEvent`; no-op when none is set | wrong cap at `miso_party::party` |
 
 ### Views
@@ -45,6 +45,7 @@ with `EUnauthorized` at `miso_party::party`.
 |---|---|---|
 | 0 | `EEmptyName` | `name` is empty |
 | 1 | `ENoName` | `name()` with no name set |
+| 2 | `ENameTooLong` | `name` exceeds `MAX_NAME_LENGTH` (200 bytes) |
 
 Both writes also surface `EUnauthorized` (0) at `miso_party::party` on a
 wrong cap.
@@ -63,8 +64,7 @@ This is an exact Git pin; the manifest has no local-path dependencies.
   in the same transaction as `party::new` and `party.share` so a shared party
   is never nameless. The first set emits `PartyNameSetEvent` after
   `PartyCreatedEvent`.
-- **No on-chain length cap.** Only the cap holder writes the name and pays
-  for its storage, and Sui bounds argument and object sizes. Apply display
-  limits off-chain.
+- **200-byte length cap.** `set_name` enforces `name.length() <= 200`
+  (`MAX_NAME_LENGTH`), matching `credit::MAX_DISPLAY_NAME_LENGTH`.
 - **Names are unverified claims.** The string is user-controlled; sanitize
   before rendering and choose which identities to trust.

@@ -4,7 +4,7 @@
 module escrow::escrow;
 
 use std::type_name::{Self, TypeName};
-use sui::{derived_object, dynamic_object_field as dof, event::emit};
+use sui::{derived_object, dynamic_object_field as dof, event::emit, transfer::Receiving};
 
 // === Errors ===
 
@@ -153,6 +153,20 @@ public fun new<Item: key + store>(
     });
     transfer::transfer(sender_cap, sender);
     transfer::transfer(recipient_cap, recipient);
+}
+
+public fun receive_recipient_cap<Item: key + store>(
+    parent: &mut UID,
+    receiving: Receiving<EscrowRecipientCap<Item>>,
+): EscrowRecipientCap<Item> {
+    transfer::receive(parent, receiving)
+}
+
+public fun receive_sender_cap<Item: key + store>(
+    parent: &mut UID,
+    receiving: Receiving<EscrowSenderCap<Item>>,
+): EscrowSenderCap<Item> {
+    transfer::receive(parent, receiving)
 }
 
 // === View Functions ===

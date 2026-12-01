@@ -75,6 +75,7 @@ public fun withdraw<Item: key + store>(player: &mut Player, item_id: ID): Item {
 
 public fun borrow<Item: key + store>(player: &mut Player, item_id: ID): (Item, Borrow) {
     let slot: &mut StorageSlot<Item> = df::borrow_mut(player.uid_mut(), SlotKey(item_id));
+    assert!(slot.locks.is_empty(), ELocked);
     slot.item.borrow()
 }
 

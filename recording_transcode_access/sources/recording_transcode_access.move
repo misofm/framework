@@ -18,6 +18,7 @@ const EStaleQuilt: u64 = 3;
 const ENotOwner: u64 = 4;
 const EReleaseNotAuthorized: u64 = 5;
 const EUnauthorized: u64 = 6;
+const EAccessExpired: u64 = 7;
 
 // === Private Functions ===
 
@@ -38,6 +39,7 @@ entry fun seal_approve_record<Transcoder>(
 ) {
     assert_identity<Transcoder>(id, recording);
     assert!(access.owner() == ctx.sender(), ENotOwner);
+    assert!(access.claimed_epoch() == ctx.epoch(), EAccessExpired);
     assert!(
         release_license::has_release_authorization(recording, access.release_id()),
         EReleaseNotAuthorized,

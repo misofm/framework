@@ -108,11 +108,35 @@ fun authorized(
 }
 
 fun record_of(release: &Release, owner: address, ctx: &mut TxContext): RecordAccess {
-    record_access::new_for_testing(object::id(release), 1, 1, owner, ctx)
+    record_access::new_for_testing(object::id(release), 1, 1, owner, ctx.epoch(), ctx)
+}
+
+fun record_of_at_epoch(
+    release: &Release,
+    owner: address,
+    claimed_epoch: u64,
+    ctx: &mut TxContext,
+): RecordAccess {
+    record_access::new_for_testing(object::id(release), 1, 1, owner, claimed_epoch, ctx)
 }
 
 fun approve_as(id: vector<u8>, recording: &Recording, access: &RecordAccess, sender: address) {
+    approve_as_at_epoch(id, recording, access, sender, 0);
+}
+
+fun approve_as_at_epoch(
+    id: vector<u8>,
+    recording: &Recording,
+    access: &RecordAccess,
+    sender: address,
+    epoch: u64,
+) {
     let mut scenario = test_scenario::begin(sender);
+    let mut i = 0;
+    while (i < epoch) {
+        scenario.next_epoch(sender);
+        i = i + 1;
+    };
     access::seal_approve_record_for_testing<TestTranscoder>(
         id,
         recording,
@@ -327,4 +351,30 @@ fun seal_approve_owner_rejects_another_recordings_cap() {
         &other_cap,
     );
     abort
+}
+
+// === Epoch Freshness (MISO-HIGH-03) ===
+
+#[test, expected_failure(abort_code = access::EAccessExpired)]
+fun past_epoch_record_access_is_refused() {
+    let ctx = &mut tx_context::dummy();
+    let (mut recording, cap) = recording_with_transcode(ctx);
+    let (release, _license) = authorized(&mut recording, &cap, ctx);
+    let record = record_of_at_epoch(&release, LISTENER, 0, ctx);
+    approve_as_at_epoch(identity_of(&recording, QUILT_BLOB_ID), &recording, &record, LISTENER, 1);
+    abort
+}
+
+#[test]
+fun renewed_current_epoch_record_access_is_approved() {
+    let ctx = &mut tx_context::dummy();
+    let (mut recording, cap) = recording_with_transcode(ctx);
+    let (release, license) = authorized(&mut recording, &cap, ctx);
+    let record = record_of_at_epoch(&release, LISTENER, 2, ctx);
+    approve_as_at_epoch(identity_of(&recording, QUILT_BLOB_ID), &recording, &record, LISTENER, 2);
+    destroy(record);
+    destroy(release);
+    destroy(license);
+    destroy(recording);
+    destroy(cap);
 }
