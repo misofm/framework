@@ -72,7 +72,7 @@ An identity shorter than 64 bytes aborts with `EOutOfRange` (0) at
 - **The caller must own the cap directly.** Seal key servers dry-run the PTB
   with the requester's address as sender, and an owned object only resolves
   for its owner. `seal_approve` checks `cap.recording_id() == object::id(recording)`
-  (`EUnauthorized` on mismatch). A cap held by a Party or a `vault` can't
+  (`EUnauthorized` on mismatch). A cap held by a Party or another object can't
   approve yet; that is a later extension.
 - **Seal PTBs call only `seal_approve`,** with `id` as a pure input and the shared
   `Recording` and the owned cap as objects.

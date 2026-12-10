@@ -9,8 +9,8 @@ wallet operations. See the Extension / Action / Plugin section of
 
 - An action is a small `public fun` that accepts the raw capability and returns
   assets; do not transfer to a recipient or add `entry` wrappers.
-- Keep Vaults, witnesses, installation, and plugin authorization out of
-  production sources. `vault` (`../vault`) is used only by tests.
+- Keep capability custody, witnesses, installation, and plugin authorization
+  out of production sources.
 - Use Move 2024 syntax and macros, numeric error codes, and `Event` suffixes.
 - Coin-receipt events carry the consumed coin count, amounts, and business
   identities, not a variable-length list of input coin IDs; transaction inputs

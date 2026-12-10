@@ -99,7 +99,6 @@ Shared building blocks. They attach nothing themselves.
 | [`credit`](credit) | `Credit<Role>`: a party's credit on a work, a display name with one or more roles. |
 | [`genre`](genre) | A canonical genre vocabulary as first-class on-chain objects. |
 | [`cover_art`](cover_art) | The `CoverArt` value type: a still image plus an optional animation, each a Walrus blob ID. |
-| [`vault`](vault) | Generic capability custody and temporary exact-return leases. |
 | [`escrow`](escrow) | Peer-to-peer transfer of any `key + store` object that the recipient accepts before the sender completes it. |
 | [`release_track_data`](release_track_data) | `ReleaseTrackData<Data>`: one value per track of a release, aligned to its tracklist by construction. |
 | [`release_track_iterator`](release_track_iterator) | `ReleaseTrackIterator<Witness>`: a witness-gated hot potato that walks a release's tracklist, one typed call per track. |
@@ -117,8 +116,8 @@ Shared building blocks. They attach nothing themselves.
 ## Extensions, Actions, and Plugins
 
 - **Extension**: a persistent, namespaced data slice attached to a work or a `Party` as a dynamic field. Each package owns its own key, writes go through the object's cap-gated `uid_mut`, and reads are permissionless. Extensions do not custody capabilities, automate administrative authority, or route economic value.
-- **Action**: public business logic that accepts the raw capability and returns caller-controlled assets for composition in the same PTB. Actions define no plugin witnesses, installation records, recipient policy, or Vault custody. A caller may hold the capability directly or borrow it from a [`vault`](vault), call the Action, and return it before the transaction ends.
-- **Plugin**: installed, permissionless automation backed by a capability Vault: a separate entry-only package that calls an Action rather than reimplementing it.
+- **Action**: public business logic that accepts the raw capability and returns caller-controlled assets for composition in the same PTB. Actions define no plugin witnesses, installation records, recipient policy, or capability custody. The caller supplies the capability however it holds it.
+- **Plugin**: installed, permissionless automation: a separate entry-only package that calls an Action rather than reimplementing it.
 
 There is intentionally no Party wallet plugin. Every useful `party_wallet` operation returns an object or `Balance` controlled by the caller, so permissionless automation would create an extraction path rather than a safe crank.
 

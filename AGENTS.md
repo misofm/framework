@@ -25,9 +25,9 @@ Every package is FSL-1.1-ALv2 except `enclave`, which is Apache-2.0.
   route value or custody capabilities.
 - **Actions** (`party_wallet`, `player_wallet`) take the object's authority (a
   raw capability, or the owned `Player` itself) and return assets to the caller.
-- **Libraries** (`credit`, `genre`, `cover_art`, `vault`, `enclave`,
+- **Libraries** (`credit`, `genre`, `cover_art`, `enclave`,
   `release_track_data`, `release_track_iterator`) attach nothing themselves.
-  `credit`, `genre`, `cover_art`, `vault`, and `enclave` are protocol-agnostic: no `miso_music`, no
+  `credit`, `genre`, `cover_art`, and `enclave` are protocol-agnostic: no `miso_music`, no
   `miso_party`. If a mechanism knows what a party or work is, it is not one of
   those. The bounded-set primitive is the immutable external package
   [`unconfirmedlabs/typed_set`](https://github.com/unconfirmedlabs/typed_set).
@@ -56,7 +56,7 @@ Every package is FSL-1.1-ALv2 except `enclave`, which is Apache-2.0.
    unused public surface.
 5. **Keep operational workflows out of extensions.** Composable functionality
    that consumes a raw admin capability belongs in an Action package such as
-   [`party_wallet`](party_wallet). Permissionless Vault automation belongs in a
+   [`party_wallet`](party_wallet). Permissionless automation belongs in a
    separate entry-only plugin that calls an Action.
 6. **Gate every write with the cap.** State-attaching writes take the matching
    admin capability and go through `uid_mut(cap)` before mutation or event

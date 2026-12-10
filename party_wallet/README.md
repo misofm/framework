@@ -6,8 +6,8 @@ accumulator are redeemed by value. Every operation is authorized by the exact
 `PartyAdminCap` and returns the withdrawn asset to the caller for PTB composition.
 
 The package stores no data and has no plugin installation surface. A cap may be
-owned directly, held in a Vault, or supplied by another custody system without
-changing this API.
+owned directly, held by a Party, or held by any object that can hold the cap
+without changing this API.
 
 > [!WARNING]
 > Never send the sole matching `PartyAdminCap` to its own Party inbox. Receiving
@@ -27,8 +27,8 @@ changing this API.
 An invalid receiving ticket is a native execution failure, not a package abort code; unavailable accumulator funds abort in the Sui implementation.
 
 There are deliberately no coin-return wrappers, batch object helpers, recipient
-parameters, internal transfers, `entry` wrappers, settled-funds view, Vault
-types, witnesses, or install functions.
+parameters, internal transfers, `entry` wrappers, settled-funds view,
+custody types, witnesses, or install functions.
 
 ## Events
 

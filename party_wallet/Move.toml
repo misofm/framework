@@ -7,4 +7,3 @@ authors = ["Miso Labs, Inc. (contact@miso.fm)"]
 [dependencies]
 miso_party = { git = "https://github.com/misofm/party-protocol.git", rev = "12b628fec89fd72ec96f22f709aa123658fa35db" }
 hikida = { git = "https://github.com/unconfirmedlabs/hikida.git", rev = "e245b09f5cee183500c1878d8b34d7bf1b85e20d" }
-vault = { local = "../vault", modes = ["test"] }

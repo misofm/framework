@@ -16,7 +16,6 @@ use sui::{
     test_scenario as ts,
     transfer::Receiving
 };
-use vault::vault::{Self, Vault, VaultAdminCap};
 
 const ADMIN: address = @0xA;
 const RECIPIENT: address = @0xB;
@@ -38,23 +37,6 @@ fun new_shared_party(scenario: &mut ts::Scenario): ID {
     let party_id = object::id(&party);
     party.share();
     transfer::public_transfer(cap, ADMIN);
-    party_id
-}
-
-fun new_vault<Cap: key + store>(cap: Cap, ctx: &mut TxContext): (Vault<Cap>, VaultAdminCap<Cap>) {
-    let mut registry = vault::new_registry_for_testing(ctx);
-    let (vault, cap) = vault::new(&mut registry, cap, ctx);
-    destroy(registry);
-    (vault, cap)
-}
-
-fun new_vaulted_party(scenario: &mut ts::Scenario): ID {
-    let (party, party_admin_cap) = new_party(scenario.ctx());
-    let party_id = object::id(&party);
-    party.share();
-    let (vault, vault_admin_cap) = new_vault(party_admin_cap, scenario.ctx());
-    vault.share();
-    transfer::public_transfer(vault_admin_cap, ADMIN);
     party_id
 }
 
@@ -329,58 +311,35 @@ fun inbox_address_is_the_party_id_as_an_address() {
     destroy(party);
 }
 
-// === Vault admin composition (Vault is a dev dependency only) ===
-
 #[test]
-fun vault_admin_borrows_calls_action_puts_back_and_borrows_again() {
+fun cap_still_authorizes_the_party_after_an_action() {
     let mut scenario = ts::begin(ADMIN);
-    let party_id = new_vaulted_party(&mut scenario);
+    let party_id = new_shared_party(&mut scenario);
     scenario.next_tx(ADMIN);
     let coin_id = send_coin<SUI>(&mut scenario, party_id.to_address(), 900);
     scenario.next_tx(ADMIN);
     {
         let mut party = scenario.take_shared<Party>();
-        let mut vault = scenario.take_shared<Vault<PartyAdminCap>>();
-        let vault_admin_cap = scenario.take_from_sender<VaultAdminCap<PartyAdminCap>>();
-        let (party_admin_cap, receipt) = vault.borrow_as_admin(&vault_admin_cap);
-        let cap_id = object::id(&party_admin_cap);
+        let cap = scenario.take_from_sender<PartyAdminCap>();
         let received = action::receive_balance<SUI>(
             &mut party,
-            &party_admin_cap,
+            &cap,
             vector[ticket<Coin<SUI>>(coin_id)],
         );
         assert_eq!(balance::destroy_for_testing(received), 900);
-        vault.put_back(party_admin_cap, receipt);
-        let (party_admin_cap_again, receipt_again) = vault.borrow_as_admin(&vault_admin_cap);
-        assert_eq!(object::id(&party_admin_cap_again), cap_id);
-        assert_eq!(party.uid_mut(&party_admin_cap_again).to_inner(), party_id);
-        vault.put_back(party_admin_cap_again, receipt_again);
-        scenario.return_to_sender(vault_admin_cap);
-        ts::return_shared(vault);
+        assert_eq!(party.uid_mut(&cap).to_inner(), party_id);
+        scenario.return_to_sender(cap);
         ts::return_shared(party);
     };
     scenario.end();
 }
 
-#[test, expected_failure(abort_code = vault::EUnauthorized)]
-fun vault_borrow_rejects_a_foreign_vault_admin_cap() {
-    let ctx = &mut tx_context::dummy();
-    let (_party_a, cap_a) = new_party(ctx);
-    let (_party_b, cap_b) = new_party(ctx);
-    let (mut vault_a, _vault_a_admin) = new_vault(cap_a, ctx);
-    let (_vault_b, vault_b_admin) = new_vault(cap_b, ctx);
-    let (_borrowed, _receipt) = vault_a.borrow_as_admin(&vault_b_admin);
-    abort
-}
-
 #[test, expected_failure(abort_code = miso_party::party::EUnauthorized)]
-fun action_rejects_a_vault_containing_another_partys_cap() {
+fun redeem_balance_rejects_a_cap_for_another_party() {
     let ctx = &mut tx_context::dummy();
     let (mut target_party, _target_cap) = new_party(ctx);
     let (_other_party, other_cap) = new_party(ctx);
-    let (mut vault, vault_admin_cap) = new_vault(other_cap, ctx);
-    let (borrowed_cap, _receipt) = vault.borrow_as_admin(&vault_admin_cap);
-    let redeemed = action::redeem_balance<SUI>(&mut target_party, &borrowed_cap, 1);
+    let redeemed = action::redeem_balance<SUI>(&mut target_party, &other_cap, 1);
     balance::destroy_for_testing(redeemed);
     abort
 }
