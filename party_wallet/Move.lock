@@ -31,14 +31,8 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.mainnet.party_wallet]
 source = { root = true }
 use_environment = "mainnet"
-manifest_digest = "6BD3F46AB4E9753E1010A2F08758675366A619A82C5D833DBE49F7C0A81478CE"
-deps = { hikida = "hikida", miso_party = "miso_party", std = "MoveStdlib", sui = "Sui", vault = "vault" }
-
-[pinned.mainnet.vault]
-source = { local = "../vault" }
-use_environment = "mainnet"
-manifest_digest = "E41BBD67BE8940D26C79D78B028477EF5B33BA217A1282C78ACB344CF8A5ECF6"
-deps = { std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "42DED7BC5D41A851B70604D292E7F80C39F15E3A18633097C03FF094022ED847"
+deps = { hikida = "hikida", miso_party = "miso_party", std = "MoveStdlib", sui = "Sui" }
 
 [pinned.testnet.MoveStdlib]
 source = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/move-stdlib", rev = "e6f43880f4b65e2c1f0397583a9690b4b22c9223" }
@@ -67,11 +61,5 @@ deps = { std = "MoveStdlib", sui = "Sui" }
 [pinned.testnet.party_wallet]
 source = { root = true }
 use_environment = "testnet"
-manifest_digest = "1E20450766DCCEA421FAA55C24CEA9636E104FF3251C5090AA87D4EAEBF1BC54"
-deps = { hikida = "hikida", miso_party = "miso_party", std = "MoveStdlib", sui = "Sui", vault = "vault" }
-
-[pinned.testnet.vault]
-source = { local = "../vault" }
-use_environment = "testnet"
-manifest_digest = "5745706258F61D6CE210904B3E6AE87A73CE9D31A6F93BE4718C442529332A87"
-deps = { std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "61D85CB708FAFD2FB3E9E869781CE5B70B446AECBAF38041400EF78F1141AD55"
+deps = { hikida = "hikida", miso_party = "miso_party", std = "MoveStdlib", sui = "Sui" }
