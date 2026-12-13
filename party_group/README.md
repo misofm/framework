@@ -121,7 +121,7 @@ Party.
 
 ## Dependencies
 
-- `miso_party` at `b16e05982844453b286937cc085d573a92d7cea4`: identity-only
+- `miso_party` at `12b628fec89fd72ec96f22f709aa123658fa35db`: identity-only
   Party and object-bound `uid_mut(cap)` authorization.
 
 ## Verification

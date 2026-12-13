@@ -91,7 +91,7 @@ An identity shorter than 64 bytes aborts with `EOutOfRange` (0) at
 - [`enclave`](../enclave), by local path: `EnclavePolicy`, `version`,
   `is_registered` and `registered_version`.
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `430424a678f2387090850417eacbaa1bb46d1fb7`: `Recording`,
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2`: `Recording`,
   `RecordingAdminCap` and `uid_mut`.
 - [`audio`](../audio), by local path, and
   [`ori`](https://github.com/unconfirmedlabs/ori) (`move` subdirectory) at
@@ -119,7 +119,7 @@ An identity shorter than 64 bytes aborts with `EOutOfRange` (0) at
 - **Seal PTBs** call only one of the two functions, with `id`, `pk` and
   `terms` as pure inputs, the shared `Recording` and either
   the owned cap or the shared `EnclavePolicy<Enclave>` as objects, and
-  `RecordingShare` (plus `Enclave`) as type arguments. No `Clock`.
+  no `Clock`. Only `seal_approve_enclave` takes a type argument, `Enclave`.
 - **The owner must hold the cap directly.** Seal key servers dry-run the PTB
   with the requester as sender, and an owned object only resolves for its
   owner.

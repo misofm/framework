@@ -723,3 +723,25 @@ fun a_second_sale_in_another_currency_aborts_even_after_revoke() {
     sale::authorize<EUR>(&mut pressing, &cap, &license, 8, 0);
     abort
 }
+
+#[test]
+fun rescheduled_sale_keeps_numbering_and_rounds_each_purchase() {
+    let mut scenario = begin_at(500);
+    let (release, release_cap, license) = new_release(scenario.ctx());
+    let (mut pressing, cap) = scheduled_sale(&license, 10, 1_000, scenario.ctx());
+    sale::update<USD>(&mut pressing, &cap, 25, 2_000);
+    next_tx_at(&mut scenario, 1_000);
+    assert!(!sale::is_started<USD>(&pressing));
+    next_tx_at(&mut scenario, 2_000);
+    let first = sale::purchase(&mut pressing, &release, &license, payment<USD>(25));
+    assert_eq!(first.number(), 1);
+    first.destroy();
+    let second = sale::purchase(&mut pressing, &release, &license, payment<USD>(25));
+    assert_eq!(second.number(), 2);
+    assert_eq!(pressing.supply(), 2);
+    assert_eq!(sold_prices<USD>(), vector[25, 25]);
+    assert_eq!(forwarded<USD>(), vector[vector[16, 8], vector[16, 8]]);
+    second.destroy();
+    cleanup(pressing, cap, release, release_cap, license);
+    scenario.end();
+}

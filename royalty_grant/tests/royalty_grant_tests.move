@@ -1896,3 +1896,58 @@ fun new_with_stake_of_another_issuance_aborts() {
     test_scenario::return_shared(pool);
     scenario.end();
 }
+
+#[test]
+fun partial_grant_carries_fractions_then_stops_at_the_cap() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = granted(&mut scenario, 3_333, option::some(5), option::none());
+    let amounts = vector[3, 4, 10, 7];
+    let shares = vector[0, 2, 3, 0];
+    let cumulative = vector[0, 2, 5, 5];
+    4u64.do!(|i| {
+        let swept = sweep_value(&mut scenario, grant_id, pool_id, amounts[i]);
+        assert_swept(
+            &swept[0], grant_id, pool_id, shares[i], amounts[i] - shares[i], cumulative[i],
+        );
+    });
+    assert_reclaimable(&mut scenario, grant_id, true);
+    assert_settled(&mut scenario, 5, 19);
+    scenario.end();
+}
+
+#[test]
+fun empty_sweep_after_repayment_keeps_the_grant_reclaimable() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = recoup(&mut scenario);
+    sweep_value(&mut scenario, grant_id, pool_id, REPAYMENT_VALUE);
+    assert!(sweep(&mut scenario, grant_id, pool_id).is_empty());
+    assert_reclaimable(&mut scenario, grant_id, true);
+    assert_settled(&mut scenario, REPAYMENT_VALUE, 0);
+    scenario.end();
+}
+
+#[test]
+fun empty_sweeps_around_term_end_emit_one_end_event() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = term(&mut scenario, HALF);
+    assert!(sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT - 1).is_empty());
+    assert!(event::events_by_type<RoyaltyGrantEndedEvent>().is_empty());
+    assert!(sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT).is_empty());
+    assert_eq!(event::events_by_type<RoyaltyGrantEndedEvent>().length(), 1);
+    assert!(sweep_at(&mut scenario, grant_id, pool_id, ENDS_AT + 1).is_empty());
+    assert!(event::events_by_type<RoyaltyGrantEndedEvent>().is_empty());
+    scenario.end();
+}
+
+#[test]
+fun empty_sweep_keeps_an_unactivated_grant_pending() {
+    let mut scenario = begin();
+    let (grant_id, pool_id) = pending(&mut scenario, HALF, option::none(), option::some(DURATION));
+    assert!(sweep(&mut scenario, grant_id, pool_id).is_empty());
+    scenario.next_tx(STRANGER);
+    let grant = take_grant(&scenario, grant_id);
+    assert!(grant.is_pending());
+    assert!(!grant.is_reclaimable());
+    test_scenario::return_shared(grant);
+    scenario.end();
+}

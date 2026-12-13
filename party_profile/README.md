@@ -72,7 +72,7 @@ wrong cap.
 ## Dependencies
 
 - [`miso_party`](https://github.com/misofm/party-protocol) at
-  `b16e05982844453b286937cc085d573a92d7cea4` — the `Party` authorization
+  `12b628fec89fd72ec96f22f709aa123658fa35db` — the `Party` authorization
   core.
 - [`country_code`](https://github.com/unconfirmedlabs/country_code) at
   `1f2ad3df6ba3531db85d980681e0e73481359005` — validated `CountryCode`.

@@ -1220,3 +1220,24 @@ fun foreign_cap_cannot_remove_distributor() {
     license.remove_distributor<DistributorA>(&other_cap);
     abort
 }
+
+#[test]
+fun direct_forward_and_redemption_use_different_minimums() {
+    let weights = vector[2_000u16, 3_000, 5_000];
+    let mut ts = begin();
+    let (release, cap, license) = licensed(&mut ts, weights);
+    release_license::forward(&license, &release, balance::create_for_testing<USD>(4));
+    let events = events_by_type<ReleaseRevenueForwardedEvent<USD>>();
+    assert_eq!(events.length(), 1);
+    let (_, _, values, remainder) = release_license::release_revenue_forwarded_fields_for_testing(
+        &events[0],
+    );
+    assert_eq!(values, vector[0, 1, 2]);
+    assert_eq!(remainder, 1);
+    assert!(license.is_below_dust_threshold_for_testing(4));
+    assert!(!license.is_below_dust_threshold_for_testing(5));
+    destroy(license);
+    destroy(cap);
+    destroy(release);
+    ts.end();
+}

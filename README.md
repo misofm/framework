@@ -140,6 +140,10 @@ Every package is released by publishing a fresh package identity and making it i
 
 ## Build and test
 
+[`functional_checks`](functional_checks) contains five cross-package tests. Run
+`sui move test -e testnet` in that directory. It has no production modules and
+should be excluded from publication.
+
 ```sh
 cd <package>
 sui move build

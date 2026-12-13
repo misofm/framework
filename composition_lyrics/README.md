@@ -80,7 +80,7 @@ languages currently attached.
 ## Dependencies
 
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `bc547c79a2d3a6db6543ba7b12260ce70b93731c` — `Composition`,
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2` — `Composition`,
   `CompositionAdminCap`, and cap-gated `uid_mut`.
 - [`language_code`](https://github.com/unconfirmedlabs/language_code) at
   `0b317ca1e9122c75440e4d2c801079feb4b7a366` — the validated ISO 639-1 key.
