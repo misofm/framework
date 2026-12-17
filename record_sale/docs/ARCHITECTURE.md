@@ -18,16 +18,12 @@ the start; from then on both are final, so no buyer ever sees either change.
 There is no end time: a started sale runs until the Pressing sells out or its
 admin revokes record_sale. The sale never goes away: authorizing again aborts,
 and there is no clear or pause. There is no listing object, enabled flag or
-stored Pressing ID: the sale lives on the Pressing it sells. The Release is not stored; `authorize` and `purchase` check
-it against the Pressing's `release_id`.
+stored Pressing ID: the sale lives on the Pressing it sells. The pressing stores the release ID.
 
-`authorize` also requires the Release to have a `release_license` license
-(`ENoLicense`). `purchase` takes that license and requires it to be `Authorized`
-(`ENotAuthorized`), so a release sells only while every track's recording has
-authorized it. Once `Authorized`, a license stays `Authorized` and its splits are
-fixed, so licensing can't stop a sellable release from selling. Sales end only
-when the Pressing sells out or its admin removes record_sale as a distributor
-with `revoke_distributor`.
+The pressing cap is sufficient to set up a sale before the license exists.
+At purchase, `sale` checks the release ID, sale terms and payment. Every issuance
+path then passes the license to `record::new`, which requires the correct release
+and full recording authorization. No issuance method list is stored on the license.
 
 A purchase reads the sale from the Pressing it already mutates, so a sale takes
 no shared input besides the Pressing, the Release and its license, the last two
@@ -51,12 +47,12 @@ A sale changes no record_sale state. It emits
 emits `RecordCreatedEvent<witness::Witness>` for the new Record, carrying the
 Release and edition, and `release_license::forward` emits
 `ReleaseRevenueForwardedEvent<Currency>` when the payment pays the tracks. The
-event types name the distributor and currency.
+event types name the issuance method and currency.
 
 ## Authority
 
 `PressingAdminCap` is the only sale capability: `authorize` and `update` go
-through the Pressing's cap-gated `authorize_distributor` and `uid_mut`, checked
+through the Pressing's cap-gated `authorize_issuance` and `uid_mut`, checked
 before anything else. The split that
 divides proceeds is set once by the `ReleaseAdminCap` through `release_license`,
 and each track's `RecordingAdminCap` authorizes the Release there.
@@ -70,12 +66,12 @@ drop-only package witness after all sale checks and passes it directly to
 
 `purchase` performs these checks and effects atomically:
 
-1. require the Pressing's Release and an `Authorized` license;
+1. require the Pressing's Release;
 2. read the Pressing's sale, aborting if there is none or it is in another
    currency;
 3. require the clock to have reached `starts_at_ms`, and the payment to equal
    the price;
-4. press the next Record through the authorized witness and emit
+4. check the matching license and full consent, press through the authorized witness and emit
    `RecordSoldEvent<Currency>` with the price;
 5. forward the entire Balance with `release_license::forward`, which sends each
    track's royalty pool address its basis-point share of the payment, rounded
@@ -94,7 +90,7 @@ Pressing authorizes the package Witness.
 
 ## Edition supply
 
-All distributors share the Pressing lifetime issuance ceiling.
+All issuance methods share the Pressing lifetime issuance ceiling.
 The Pressing's `max_supply` is always positive; there is no optional cap or zero
 sentinel. The Pressing enforces exhaustion atomically before payment is sent.
 Whether a Pressing has a sale is independent of sold-out status. Sequential

@@ -19,13 +19,13 @@
 - All payment is forwarded to the Release's tracks' royalty pools, with the
   rounding remainder sent to the license's address; no proceeds remain in a
   Pressing or record_sale-owned object.
-- Record lineage, numbering, Distributor type, and maximum supply are enforced
+- Record lineage, numbering, IssuanceMethod type, and maximum supply are enforced
   by `record`. Currency and price are not stored on the Record; record_sale's
   `RecordSoldEvent<Currency>` reports them from the consumed
   `Balance<Currency>`.
 
 - Every Pressing has a positive immutable lifetime supply ceiling shared across
-  distributors. Burns and distributor changes cannot replenish it.
+  issuance methods. Burns and issuance method changes cannot replenish it.
 - Editions start at 1 and require the previous edition claim on the same Release;
   this does not require sellout or prevent additional editions.
 
@@ -33,7 +33,7 @@
 
 The holder of a `PressingAdminCap` can authorize record_sale once, with its price, currency
 and start, change the price and start until the sale starts, and authorize or revoke
-Distributor types on the Pressing. It cannot reprice or pause a started sale; the only way
+IssuanceMethod types on the Pressing. It cannot reprice or pause a started sale; the only way
 to end record_sale sales early is to revoke its witness. Secure capability
 custody is therefore required. Revocation immediately stops new record_sale presses,
 but does not affect Records already sold.
@@ -51,17 +51,21 @@ Frontends should make its amount explicit.
 
 A free (price 0) sale lets any address
 take Records up to `max_supply` for the cost of gas and storage. This package has
-no per-buyer limit; gate claims with a separate Distributor if that matters.
+no per-buyer limit; gate claims with a separate IssuanceMethod if that matters.
 
 Proceeds are forwarded to the tracks' royalty pool addresses with
 `release_license::forward`, which divides them by the license's basis-point splits
 and writes no shared object. The published package links one exact version of
 `release_license`, so a later upgrade cannot redirect this package's proceeds. The
 splits can be replaced only while the license is `Authorizing` with no
-authorizations, and `authorize` requires a license. A sale requires the license to be `Authorized`, so nothing is sold while
-any track's recording has not authorized the Release. Once `Authorized`, the
+authorizations. A sale can be configured earlier. The shared mint path in
+`record::new` requires the matching, fully authorized license. Once authorized, the
 license can't be revoked and its splits can't change, so buyers and the release
 administrator can rely on it.
+These payment guarantees apply only to sales through this package. The pressing
+administrator can authorize other issuance methods, including ones that mint free copies
+or collect payment elsewhere.
+
 Funds sent to a pool address wait there until the pool exists and has registered
 stakes; the small rounding remainder goes to the license's address, where anyone's
 `release_license::redeem_and_forward` forwards it later.

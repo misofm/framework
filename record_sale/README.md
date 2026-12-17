@@ -3,7 +3,7 @@
 `record_sale` is the first-party fixed-price sales package for Miso Records on
 Sui. The Pressing's admin authorizes the sale with its price and start time in
 one call; its only state is that sale, stored on the Pressing. There is no
-global sale, Distributor or listing object.
+global sale, IssuanceMethod or listing object.
 
 ```text
 Release
@@ -12,12 +12,12 @@ Release
     └── RecordSaleKey() → RecordSale<Currency> { price, starts_at_ms }   (dynamic field)
 ```
 
-A Pressing is on sale while record_sale is an authorized distributor, the
+A purchase requires a fully authorized release license. The pressing must authorize record_sale, the
 Pressing holds a `RecordSale<Currency>` under `RecordSaleKey()`, and the clock
 has reached `starts_at_ms`. The key is not currency-typed, so a Pressing has at
 most one sale, in one currency: the value's type.
 Sales consume the Pressing's mandatory, immutable supply cap, shared with every
-other distributor. Destruction does not
+other issuance method. Destruction does not
 replenish this lifetime cap. Editions are `u16` values created sequentially from
 1 by the Record package.
 
@@ -34,7 +34,6 @@ license.share();
 record_sale::sale::authorize<SUI>(
     &mut pressing,
     &pressing_cap,
-    &release,
     1_000_000_000,
     starts_at_ms, // 0, or any time already past: on sale at once
 );
@@ -78,30 +77,23 @@ transfer::public_transfer(record, recipient);
   can't change: it is the sale's type.
 - **One sale, forever.** `authorize` writes the sale once; there is no way to
   remove it or add another currency. Authorizing again aborts in `record`
-  (`EDistributorAlreadyAuthorized`), or with `ESaleExists` (5) after a revoke, in
+  (`EIssuanceAlreadyAuthorized`), or with `ESaleExists` (5) after a revoke, in
   any currency. A different currency, or a different price after the start, is
   a different pressing or edition.
 - **There is no pause.** The Pressing's admin can only remove record_sale as a
-  distributor with `revoke_distributor`. Authorizing it again through
+  issuance method with `revoke_issuance`. Authorizing it again through
   `record` restores the sale at its original price.
 - Paying in another currency aborts with `EWrongCurrency` (6), and a Pressing
   with no sale aborts with `ENoSale` (4).
-- **A release sells only while it is fully licensed.** `purchase` aborts
-  `ENotAuthorized` (3) unless the license `is_authorized`: every track's
-  recording has authorized the Release. Once `Authorized`, a license can't be
-  revoked, so licensing can't stop a release that is on sale.
-- `authorize` requires the Pressing's `PressingAdminCap`, checked before any
-  other check. It also takes the
-  Pressing's Release, aborting with `EWrongRelease` for another Release and
-  `ENoLicense` (2) when the Release has no `release_license` license. A sale can
-  be authorized before every recording has authorized the Release. `has_sale`
-  reports whether the Pressing has a sale and `is_currency<Currency>` whether it is
+- `authorize` takes the pressing, its admin cap, the price and start time. It may
+  run before recording consent is complete. On purchase, `record::new` checks the
+  supplied license against the pressing and requires every recording's consent.
+- `has_sale` reports whether the Pressing has a sale and `is_currency<Currency>` whether it is
   in `Currency`; `price<Currency>`, `starts_at_ms<Currency>` and
   `is_started<Currency>` read it, aborting `ENoSale` when there is none and
   `EWrongCurrency` in another currency.
 - The returned Record stores no sale data. The currency type and price are in
-  the sale's `RecordSoldEvent<Currency>`; the buyer is that event's
-  transaction sender.
+  the sale's `RecordSoldEvent<Currency>`. The sender can be buying for someone else.
 
 All proceeds go straight to the royalty pools of the Release's tracks through
 `release_license::forward`: each track's pool address receives its share of the
@@ -110,16 +102,16 @@ license's address, where anyone can forward it later. Recording holders can clai
 their share after the next settle; the composition's cut reaches its own pool when
 anyone calls `recording_revenue_share::sweep`, and the composition's holders claim it
 after that pool settles. A `Release` other than the Pressing's aborts with
-`EWrongRelease`, and a license for another Release aborts in `release_license`.
+`EWrongRelease`, and a license for another Release aborts in `record::new`.
 
 ## Errors
 
 | Code | Name | Raised by |
 |---|---|---|
-| 0 | `EWrongRelease` | `purchase`, `authorize`: the Release is not the Pressing's, or (`purchase`) the license is not the Release's |
-| 1 | `EWrongPayment` | `purchase`: the payment is not exactly the price |
-| 2 | `ENoLicense` | `authorize`: the Release has no `release_license` license |
-| 3 | `ENotAuthorized` | `purchase`: the license is not `Authorized` |
+| 0 | `EWrongRelease` | `purchase` received a Release for a different pressing. |
+| 1 | `EWrongPayment` | `purchase` requires exactly the configured price. |
+| 0 | `record::EWrongReleaseLicense` | The license belongs to another Release. |
+| 1 | `record::ELicenseNotAuthorized` | At least one recording has yet to authorize. |
 | 4 | `ENoSale` | `purchase`, `update` and the views: the Pressing has no sale |
 | 5 | `ESaleExists` | `authorize`: a revoked sale stays, so authorizing it again, in any currency, aborts |
 | 6 | `EWrongCurrency` | `purchase`, `update` and the views: the sale is in another currency |
@@ -127,8 +119,8 @@ after that pool settles. A `Release` other than the Pressing's aborts with
 | 8 | `EStarted` | `update`: from `starts_at_ms` on |
 
 A foreign `PressingAdminCap` (checked first by `authorize` and `update`), a second `authorize`, a revoked sale and a sold-out
-Pressing abort in `record` (`EUnauthorized`, `EDistributorAlreadyAuthorized`,
-`EDistributorNotAuthorized`, `EMaxSupplyReached`).
+Pressing abort in `record` (`EUnauthorized`, `EIssuanceAlreadyAuthorized`,
+`EIssuanceNotAuthorized`, `EMaxSupplyReached`).
 
 ## Witness authority
 

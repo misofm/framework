@@ -68,8 +68,9 @@ From the packages it calls, in the order `purchase` reaches them:
 | `sui::allowance` | `EWrongAllowance`, `EWrongFunder` | The withdrawal is for another allowance, or from another address |
 | `sui::allowance` | `ENotStarted`, `EExpired` | Before the allowance's start, or at or after its expiry |
 | `sui::allowance` | `EExceedsLifetimeCap`, `EExceedsRateLimit` | The spend would pass the lifetime cap, or the current window's limit |
-| `record_sale::sale` | `EWrongRelease`, `ENotAuthorized`, `ENoSale`, `EWrongCurrency`, `ENotStarted`, `EWrongPayment` | As in [`record_sale`](../record_sale); `EWrongPayment` when the withdrawal is not exactly the price |
-| `record::pressing` | `EDistributorNotAuthorized`, `EMaxSupplyReached` | `record_sale` is not authorized on the Pressing, or it is sold out |
+| `record_sale::sale` | `EWrongRelease`, `ENoSale`, `EWrongCurrency`, `ENotStarted`, `EWrongPayment` | As in [`record_sale`](../record_sale); `EWrongPayment` when the withdrawal is not exactly the price |
+| `record::record` | `EWrongReleaseLicense`, `ELicenseNotAuthorized` | The license belongs to another release or lacks recording consent. |
+| `record::pressing` | `EIssuanceNotAuthorized`, `EMaxSupplyReached` | `record_sale` is not authorized on the Pressing, or it is sold out |
 
 ## Dependencies
 

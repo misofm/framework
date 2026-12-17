@@ -42,14 +42,19 @@ public enum ReleaseLicenseState has copy, drop, store {
 | `has_release_authorization(recording, release_id)` | none | Whether the Recording has authorized that Release. |
 | `new(release, cap, splits)` | `ReleaseAdminCap` | Claims the Release's license and returns it unshared, `Authorizing` with a count of 0. |
 | `set_splits(self, cap, splits)` | `ReleaseAdminCap` | Replaces the splits while no recording has authorized. |
-| `approve_distributor<Distributor>(self, cap)` | `ReleaseAdminCap` | Adds a distributor while the authorization count is zero. Duplicate approval aborts with `EDistributorAlreadyApproved` (10). |
-| `remove_distributor<Distributor>(self, cap)` | `ReleaseAdminCap` | Removes a distributor while the authorization count is zero. An absent distributor aborts with `EDistributorNotApproved` (11). |
-| `is_distributor_approved<Distributor>`, `approved_distributors` | none | Read approval for a type or the set of approved distributor types. |
 | `authorize(self, recording, cap, release, splits)` | `RecordingAdminCap` | Authorizes the Release for a track at the splits the recording admin agreed to, and raises the count. |
 | `revoke(self, recording, cap)` | `RecordingAdminCap` | While `Authorizing`, removes the authorization and lowers the count. |
 
 - `new` returns the license unshared, so the same transaction can authorize tracks the sender's caps control before `share`.
-- **Payment does not depend on authorization.** `forward` pays every track by the splits in any state, so money already owed under the license always reaches the recordings. Whether a release may be *sold* is the distributor's check: `record_sale` refuses to sell unless `is_authorized`.
+- **Recording consent.** Each recording admin approves this Release and the full split vector.
+  The license aggregates that consent. Once fully authorized it is permanent.
+- **Distribution authority.** The release administrator creates pressings. Each pressing's
+  administrator can add or revoke issuance methods, including free issuance methods, at any time.
+  These capabilities can change hands independently. Every `record::new` requires the
+  matching, fully authorized license. IssuanceMethod changes leave the splits untouched.
+- **Revenue.** `forward` applies the splits in any state so existing obligations can be paid.
+  Only funds routed through the license follow its splits. A custom issuance method may collect
+  payment elsewhere. Recording owners should consider that discretion when authorizing.
 - `forward` pays track `i` `splits[i].apply(revenue)`, which is `revenue × splits[i] ÷ 10,000`, floored and computed in `u128` by [`bps`](https://github.com/unconfirmedlabs/bps), with `send_funds` to the track's canonical pool address, `royalty_pool::derive_release_recording_pool_addresses<Currency>(release)`, one address per entry of `release.recording_ids()`, from [`royalty_pool`](../royalty_pool). The funds wait there until the pool exists and has registered stakes; `royalty_pool::settle` folds them in. A track whose amount floors to zero is skipped. `forward` reads the license and the Release immutably, so a sale can pass its payment straight to it and concurrent sales don't contend with each other. `redeem_and_forward`, `receive_and_forward`, `authorize` and `revoke` take the license mutably and are sequenced with sales.
 - **The license's address collects the release's money.** Payers that can't call `forward`, such as a wallet or a payout service, send to `derive_address(release)`, and the rounding remainder of every forward goes there too. Anyone can call `redeem_and_forward` to distribute settled funds, including earlier remainders. `receive_and_forward` distributes only the supplied coins. Each forward leaves fewer units than there are tracks. Between passes, deposits and the remainders of further forwards build up at the address. A snapshot too small to give each positive split at least one unit stays at the address untouched until more arrives.
 - Zero revenue sends and emits nothing: `forward`, `redeem_and_forward` on an empty snapshot and an empty `receive_and_forward`. `redeem_and_forward` still writes its stamp.
@@ -60,8 +65,6 @@ public enum ReleaseLicenseState has copy, drop, store {
 ## Events
 
 - `ReleaseLicenseCreatedEvent { release_id, license_id, splits_bps }` from `new`, with each split as its `u16` basis points.
-- `ReleaseLicenseDistributorApprovedEvent<Distributor> { release_id, license_id }` from `approve_distributor`.
-- `ReleaseLicenseDistributorRemovedEvent<Distributor> { release_id, license_id }` from `remove_distributor`.
 - `ReleaseLicenseSplitsSetEvent { release_id, license_id, splits_bps }` from `set_splits`.
 - `ReleaseAuthorizationGrantedEvent { recording_id, release_id, license_id, splits_bps, authorized_recording_count }` from `authorize`, once per real change, with the splits the recording agreed to and the count after the grant.
 - `ReleaseLicenseAuthorizedEvent { release_id, license_id }` once, when the last track authorizes.

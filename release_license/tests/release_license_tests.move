@@ -14,14 +14,12 @@ use release_license::release_license::{
     ReleaseLicense,
     ReleaseLicenseCreatedEvent,
     ReleaseLicenseAuthorizedEvent,
-    ReleaseLicenseDistributorApprovedEvent,
-    ReleaseLicenseDistributorRemovedEvent,
     ReleaseLicenseSplitsSetEvent,
     ReleaseAuthorizationGrantedEvent,
     ReleaseAuthorizationRevokedEvent,
     ReleaseRevenueForwardedEvent,
 };
-use std::{type_name, u64, u8, unit_test::{assert_eq, destroy}};
+use std::{u64, u8, unit_test::{assert_eq, destroy}};
 use sui::{
     accumulator::{Self, AccumulatorRoot},
     balance,
@@ -36,10 +34,6 @@ const ARTIST: address = @0xA1;
 public struct USD() has drop;
 
 public struct EUR() has drop;
-
-public struct DistributorA() has drop;
-
-public struct DistributorB() has drop;
 
 // === Helpers ===
 
@@ -1096,129 +1090,6 @@ fun dust_threshold_handles_even_splits_and_zero_bps_tracks() {
     destroy(release_b);
     destroy(cap_b);
     ts.end();
-}
-
-// === Approved Distributors (MISO-MED-07) ===
-
-#[test]
-fun approve_and_remove_distributor_round_trip() {
-    let mut ts = begin();
-    let (release, cap, mut license) = licensed(&mut ts, vector[5_000, 5_000]);
-    assert!(license.approved_distributors().is_empty());
-    assert!(!license.is_distributor_approved<DistributorA>());
-
-    license.approve_distributor<DistributorA>(&cap);
-    assert!(license.is_distributor_approved<DistributorA>());
-    assert!(!license.is_distributor_approved<DistributorB>());
-    assert_eq!(license.approved_distributors().length(), 1);
-    assert!(license.approved_distributors().contains(&type_name::with_defining_ids<DistributorA>()));
-
-    let approved = events_by_type<ReleaseLicenseDistributorApprovedEvent<DistributorA>>();
-    assert_eq!(approved.length(), 1);
-    let (
-        release_id,
-        license_id,
-    ) = release_license::release_license_distributor_approved_fields_for_testing(&approved[0]);
-    assert_eq!(release_id, object::id(&release));
-    assert_eq!(license_id, object::id(&license));
-
-    license.remove_distributor<DistributorA>(&cap);
-    assert!(!license.is_distributor_approved<DistributorA>());
-    assert!(license.approved_distributors().is_empty());
-
-    let removed = events_by_type<ReleaseLicenseDistributorRemovedEvent<DistributorA>>();
-    assert_eq!(removed.length(), 1);
-    let (
-        release_id,
-        license_id,
-    ) = release_license::release_license_distributor_removed_fields_for_testing(&removed[0]);
-    assert_eq!(release_id, object::id(&release));
-    assert_eq!(license_id, object::id(&license));
-
-    destroy(license);
-    destroy(release);
-    destroy(cap);
-    ts.end();
-}
-
-#[test]
-fun distributors_unlock_again_when_every_authorization_is_revoked() {
-    let mut ts = begin();
-    let (mut recordings, caps, release, cap, mut license) = licensed_recordings(
-        &mut ts,
-        vector[5_000, 5_000],
-    );
-    authorize_track(&mut license, &release, &mut recordings, &caps, 0);
-    revoke_track(&mut license, &mut recordings, &caps, 0);
-    license.approve_distributor<DistributorA>(&cap);
-    assert!(license.is_distributor_approved<DistributorA>());
-    destroy(recordings);
-    destroy(caps);
-    destroy(license);
-    destroy(release);
-    destroy(cap);
-    ts.end();
-}
-
-#[test, expected_failure(abort_code = release_license::ESplitsLocked)]
-fun approve_distributor_locks_at_the_first_authorization() {
-    let mut ts = begin();
-    let (mut recordings, caps, release, cap, mut license) = licensed_recordings(
-        &mut ts,
-        vector[5_000, 5_000],
-    );
-    authorize_track(&mut license, &release, &mut recordings, &caps, 0);
-    license.approve_distributor<DistributorA>(&cap);
-    abort
-}
-
-#[test, expected_failure(abort_code = release_license::ESplitsLocked)]
-fun remove_distributor_locks_at_the_first_authorization() {
-    let mut ts = begin();
-    let (mut recordings, caps, release, cap, mut license) = licensed_recordings(
-        &mut ts,
-        vector[5_000, 5_000],
-    );
-    license.approve_distributor<DistributorA>(&cap);
-    authorize_track(&mut license, &release, &mut recordings, &caps, 0);
-    license.remove_distributor<DistributorA>(&cap);
-    abort
-}
-
-#[test, expected_failure(abort_code = release_license::EDistributorAlreadyApproved)]
-fun approve_distributor_twice_aborts() {
-    let mut ts = begin();
-    let (_release, cap, mut license) = licensed(&mut ts, vector[10_000]);
-    license.approve_distributor<DistributorA>(&cap);
-    license.approve_distributor<DistributorA>(&cap);
-    abort
-}
-
-#[test, expected_failure(abort_code = release_license::EDistributorNotApproved)]
-fun remove_unapproved_distributor_aborts() {
-    let mut ts = begin();
-    let (_release, cap, mut license) = licensed(&mut ts, vector[10_000]);
-    license.remove_distributor<DistributorA>(&cap);
-    abort
-}
-
-#[test, expected_failure(abort_code = release_license::EUnauthorized)]
-fun foreign_cap_cannot_approve_distributor() {
-    let mut ts = begin();
-    let (_release, _cap, mut license) = licensed(&mut ts, vector[10_000]);
-    let (_other, other_cap, _other_license) = licensed(&mut ts, vector[10_000]);
-    license.approve_distributor<DistributorA>(&other_cap);
-    abort
-}
-
-#[test, expected_failure(abort_code = release_license::EUnauthorized)]
-fun foreign_cap_cannot_remove_distributor() {
-    let mut ts = begin();
-    let (_release, cap, mut license) = licensed(&mut ts, vector[10_000]);
-    license.approve_distributor<DistributorA>(&cap);
-    let (_other, other_cap, _other_license) = licensed(&mut ts, vector[10_000]);
-    license.remove_distributor<DistributorA>(&other_cap);
-    abort
 }
 
 #[test]

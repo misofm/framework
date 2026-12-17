@@ -13,7 +13,6 @@ use sui::{balance::Balance, clock, dynamic_field as df, event::emit};
 
 const EWrongRelease: u64 = 0;
 const EWrongPayment: u64 = 1;
-const ENotAuthorized: u64 = 3;
 const ENoSale: u64 = 4;
 const ESaleExists: u64 = 5;
 const EWrongCurrency: u64 = 6;
@@ -59,12 +58,10 @@ public fun purchase<Currency>(
 ): Record {
     let release_id = object::id(release);
     assert!(release_id == pressing.release_id(), EWrongRelease);
-    assert!(license.release_id() == release_id, EWrongRelease);
-    assert!(license.is_authorized(), ENotAuthorized);
     let sale = *borrow_sale<Currency>(pressing);
     assert!(clock::borrow().timestamp_ms() >= sale.starts_at_ms, ENotStarted);
     assert!(payment.value() == sale.price, EWrongPayment);
-    let record = record::new(pressing, witness::new());
+    let record = record::new(pressing, license, witness::new());
     emit(RecordSoldEvent<Currency> {
         record_id: object::id(&record),
         pressing_id: object::id(pressing),
@@ -101,11 +98,10 @@ public fun is_started<Currency>(pressing: &Pressing): bool {
 public fun authorize<Currency>(
     pressing: &mut Pressing,
     cap: &PressingAdminCap,
-    license: &ReleaseLicense,
     price: u64,
     starts_at_ms: u64,
 ) {
-    pressing.authorize_distributor<Witness>(cap, license);
+    pressing.authorize_issuance<Witness>(cap);
     let uid = pressing.uid_mut(cap);
     assert!(!df::exists(uid, RecordSaleKey()), ESaleExists);
     df::add(uid, RecordSaleKey(), RecordSale<Currency> { price, starts_at_ms });

@@ -17,7 +17,7 @@ use player_wallet::player_wallet;
 use record::{pressing::{Self, Pressing}, record::Record};
 use record_access::record_access::{Self, RecordAccess};
 use record_audience_seal::record_audience;
-use record_sale::{sale, witness::Witness};
+use record_sale::sale;
 use release_license::release_license::{Self, ReleaseLicense};
 
 public struct Currency() has drop;
@@ -33,11 +33,10 @@ fun purchased_record_moves_between_inboxes_and_player_storage() {
     let (mut album, ac) = release::new(vector[release::new_release_track(&master)], s.ctx());
     let split = vector[bps::new(10_000)];
     let mut license = release_license::new(&mut album, &ac, split);
-    license.approve_distributor<Witness>(&ac);
     license.authorize(&mut master, &mc, &album, split);
     assert!(license.is_authorized());
     let (mut pressing, pc) = pressing::new(&mut album, &ac, 1, 2);
-    sale::authorize<Currency>(&mut pressing, &pc, &license, 37, 0);
+    sale::authorize<Currency>(&mut pressing, &pc, 37, 0);
     party_featured_pressing::set_featured_pressing(&mut artist, &artist_cap, &pressing);
     let pid = object::id(&pressing);
     let rid = object::id(&album);
