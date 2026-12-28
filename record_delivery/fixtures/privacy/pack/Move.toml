@@ -1,0 +1,6 @@
+[package]
+name = "delivery_witness_pack_probe"
+edition = "2024"
+
+[dependencies]
+record_delivery = { local = "../../.." }

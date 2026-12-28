@@ -185,15 +185,13 @@ forwarded to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8
 (tx `4RXSKtRRHS35M8s5amLWvmQqzJHXFd5YgK8Ca6xXRiKW`). Prior testnet generations
 stay published at
 `0x2b6d8a371ad2e7c46ebaa356562640f776fb9e64a69a5798faed993028addded` and
-`0xe3311902951e77db5a8260c7e5060f5f183af164f4af2bfa65c39fc6a37e0535`. Mainnet `0xf5c5cd917db9008818bdcc40a6284627526a76c92e66fd810e7fa3491a1dc23e`
-(tx `7zZEWAyNWks1CU2a7hJnv4vpnaZUSAGiBUyNNCWuyGsG`). Its shared policy is
-`0xf322d9e17150252f15ac37c18fec077dedcfd61fd0f62799b27d9e3cfa2ba7eb`, at
+`0xe3311902951e77db5a8260c7e5060f5f183af164f4af2bfa65c39fc6a37e0535`. Mainnet `0x3b5d717b70ec05bdd198c9473bc64ae138fe494612ecfe2251c38606f41d51fe`
+(tx `4GMoTxexMwB3YokNc9RMo2MPNmkRdcSKZBcPUacFFpdc`). Its shared policy is
+`0xb5ca02249c1e4a35fb3f6ef7d8074e408852a4645263096444ca4d8a2d8822a9`, at
 version 0 with its PCRs unset. Its cap is
-`0x4e2e7b4143a56757e810edbaa5274b1cc6dc5752fd81e376f4104f460bec0eaa`,
-forwarded to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8`
-(tx `7HVzZybbwtVTEn4yFZc8tQ77Fe7S15yCptwKviWhjvZS`). The prior mainnet generation
-stays published at
-`0x4c62677c4946cc0c2c6d33faad4bc4c293011728947343aa7f34b5b0065be51f`.
+`0x7cf01edcb7bfba8a83a220bbdd62b06f4e8ef4ec4ec53d0e06c12f6f62d931cb`, forwarded
+to `0x2ee0659d5ae261319c4e9b8103cebab8506f3ee5f9fc51c919d04ff786c322b8`
+(tx `GsADUnomLrnrhJ2MG2Trkx7SiyCmHWCKkun3bNyQqSyZ`).
 
 ## License
 

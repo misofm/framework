@@ -31,8 +31,8 @@ featured vocalist. A credit can't carry both artist roles.
 ## API
 
 Writes require the recording's `&RecordingAdminCap` and go
-through `recording::uid_mut(cap)`; the share type ties the cap to its one
-recording. Views are permissionless. Guard order is argument validation, then
+through `recording::uid_mut(cap)`, which checks the recording ID stored in
+the cap. Views are permissionless. Guard order is argument validation, then
 the cap, then stored state, with capacity checked before membership.
 
 | Function | Description | Aborts |
@@ -96,10 +96,10 @@ stream), or presence flags.
 ## Dependencies
 
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `bc547c79a2d3a6db6543ba7b12260ce70b93731c` — `Recording`
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2` — `Recording`
   and its ID-bound `RecordingAdminCap`.
 - [`miso_party`](https://github.com/misofm/party-protocol) at
-  `b16e05982844453b286937cc085d573a92d7cea4` — `Party`, the credited identity.
+  `12b628fec89fd72ec96f22f709aa123658fa35db` — `Party`, the credited identity.
 - [`credit`](../credit), a local path dependency in this repository —
   the generic `Credit<Role>`.
 

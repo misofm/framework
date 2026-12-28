@@ -138,6 +138,7 @@ For downstream packages' unit tests, so they don't need a real attestation docum
 | `EnclavePolicyCreatedEvent<App>` | `policy_id` | `new` |
 | `EnclavePolicyPcrsSetEvent<App>` | `policy_id`, `version` (the new version), `pcr0`, `pcr1`, `pcr2` | `set_pcrs` |
 | `EnclaveRegisteredEvent<App>` | `policy_id`, `pk`, `version` | `register` |
+| `EnclaveRevokedEvent<App>` | `policy_id`, `pk` | `revoke` |
 | `EnclaveStaleRemovedEvent<App>` | `policy_id`, `pk`, `version` (the key's registered version) | `remove_stale` |
 
 ## Intent messages
@@ -188,8 +189,8 @@ Not yet published.
 
 ```sh
 sui move build
-sui move test --coverage
-sui move coverage summary
+sui move test -e testnet --coverage
+sui move coverage summary -e testnet
 sui move build --lint --build-env mainnet
 
 cd sdk && bun install && bun run test && bun run typecheck

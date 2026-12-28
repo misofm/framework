@@ -5,7 +5,7 @@
 module record_access::record_access_tests;
 
 use bps::bps;
-use miso_music::release;
+use miso_music::{recording, release};
 use record::{pressing, record::{Self, Record}};
 use record_access::record_access::{
     Self,
@@ -20,25 +20,26 @@ use sui::{derived_object, event, test_scenario::{Self as ts, Scenario}};
 const BUYER: address = @0xA1;
 const COLLECTOR: address = @0xB2;
 
-public struct TestDistributor() has drop;
+public struct TestIssuanceMethod() has drop;
 
 // === Helpers ===
 
 fun new_record(edition: u16, number: u32, ctx: &mut TxContext): (Record, ID) {
-    let (mut rel, rel_cap) = release::new_for_testing(
-        vector[object::id_from_address(@0xF1)],
-        ctx,
-    );
+    let (mut track, track_cap) = recording::new_for_testing(object::id_from_address(@0xF1), ctx);
+    let (mut rel, rel_cap) = release::new(vector[release::new_release_track(&track)], ctx);
     let release_id = object::id(&rel);
-    let mut license = release_license::new(&mut rel, &rel_cap, vector[bps::new(10_000)]);
-    license.approve_distributor<TestDistributor>(&rel_cap);
+    let splits = vector[bps::new(10_000)];
+    let mut license = release_license::new(&mut rel, &rel_cap, splits);
+    license.authorize(&mut track, &track_cap, &rel, splits);
+    destroy(track);
+    destroy(track_cap);
     let (mut pressing, cap) = pressing::new_for_testing(release_id, edition, number, ctx);
-    pressing.authorize_distributor<TestDistributor>(&cap, &license);
-    let mut record = record::new(&mut pressing, TestDistributor());
+    pressing.authorize_issuance<TestIssuanceMethod>(&cap);
+    let mut record = record::new(&mut pressing, &license, TestIssuanceMethod());
     let mut n = 1;
     while (n < number) {
         record.destroy();
-        record = record::new(&mut pressing, TestDistributor());
+        record = record::new(&mut pressing, &license, TestIssuanceMethod());
         n = n + 1;
     };
     destroy(pressing);

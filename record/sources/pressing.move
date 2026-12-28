@@ -4,7 +4,6 @@
 module record::pressing;
 
 use miso_music::release::{Release, ReleaseAdminCap};
-use release_license::release_license::ReleaseLicense;
 use std::type_name::{Self, TypeName};
 use sui::{derived_object, event::emit, vec_set::{Self, VecSet}};
 
@@ -13,12 +12,10 @@ use sui::{derived_object, event::emit, vec_set::{Self, VecSet}};
 const EUnauthorized: u64 = 0;
 const EZeroEdition: u64 = 1;
 const EZeroMaxSupply: u64 = 2;
-const EDistributorNotAuthorized: u64 = 3;
+const EIssuanceNotAuthorized: u64 = 3;
 const EMaxSupplyReached: u64 = 4;
 const EPreviousEditionNotFound: u64 = 5;
-const EDistributorAlreadyAuthorized: u64 = 6;
-const EWrongReleaseLicense: u64 = 7;
-const EDistributorNotApproved: u64 = 8;
+const EIssuanceAlreadyAuthorized: u64 = 6;
 
 // === Structs ===
 
@@ -28,7 +25,7 @@ public struct Pressing has key {
     edition: u16,
     supply: u32,
     max_supply: u32,
-    distributors: VecSet<TypeName>,
+    issuance_methods: VecSet<TypeName>,
 }
 
 public struct PressingAdminCap has key, store {
@@ -50,11 +47,11 @@ public struct PressingCreatedEvent has copy, drop {
     max_supply: u32,
 }
 
-public struct PressingDistributorAuthorizedEvent<phantom Distributor> has copy, drop {
+public struct PressingIssuanceAuthorizedEvent<phantom IssuanceMethod> has copy, drop {
     pressing_id: ID,
 }
 
-public struct PressingDistributorRevokedEvent<phantom Distributor> has copy, drop {
+public struct PressingIssuanceRevokedEvent<phantom IssuanceMethod> has copy, drop {
     pressing_id: ID,
 }
 
@@ -86,12 +83,12 @@ public fun max_supply(self: &Pressing): u32 {
     self.max_supply
 }
 
-public fun distributors(self: &Pressing): &VecSet<TypeName> {
-    &self.distributors
+public fun issuance_methods(self: &Pressing): &VecSet<TypeName> {
+    &self.issuance_methods
 }
 
-public fun is_distributor_authorized<Distributor: drop>(self: &Pressing): bool {
-    self.distributors.contains(&type_name::with_defining_ids<Distributor>())
+public fun is_issuance_authorized<IssuanceMethod: drop>(self: &Pressing): bool {
+    self.issuance_methods.contains(&type_name::with_defining_ids<IssuanceMethod>())
 }
 
 public fun derive_address(release: &Release, edition: u16): address {
@@ -145,31 +142,28 @@ public fun new(
         edition,
         supply: 0,
         max_supply,
-        distributors: vec_set::empty(),
+        issuance_methods: vec_set::empty(),
     };
     (pressing, admin_cap)
 }
 
-public fun authorize_distributor<Distributor: drop>(
+public fun authorize_issuance<IssuanceMethod: drop>(
     self: &mut Pressing,
     cap: &PressingAdminCap,
-    license: &ReleaseLicense,
 ) {
     self.authorize(cap);
-    assert!(license.release_id() == self.release_id, EWrongReleaseLicense);
-    assert!(license.is_distributor_approved<Distributor>(), EDistributorNotApproved);
-    let distributor = type_name::with_defining_ids<Distributor>();
-    assert!(!self.distributors.contains(&distributor), EDistributorAlreadyAuthorized);
-    self.distributors.insert(distributor);
-    emit(PressingDistributorAuthorizedEvent<Distributor> { pressing_id: cap.pressing_id });
+    let issuance_method = type_name::with_defining_ids<IssuanceMethod>();
+    assert!(!self.issuance_methods.contains(&issuance_method), EIssuanceAlreadyAuthorized);
+    self.issuance_methods.insert(issuance_method);
+    emit(PressingIssuanceAuthorizedEvent<IssuanceMethod> { pressing_id: cap.pressing_id });
 }
 
-public fun revoke_distributor<Distributor: drop>(self: &mut Pressing, cap: &PressingAdminCap) {
+public fun revoke_issuance<IssuanceMethod: drop>(self: &mut Pressing, cap: &PressingAdminCap) {
     self.authorize(cap);
-    let distributor = type_name::with_defining_ids<Distributor>();
-    assert!(self.distributors.contains(&distributor), EDistributorNotAuthorized);
-    self.distributors.remove(&distributor);
-    emit(PressingDistributorRevokedEvent<Distributor> { pressing_id: cap.pressing_id });
+    let issuance_method = type_name::with_defining_ids<IssuanceMethod>();
+    assert!(self.issuance_methods.contains(&issuance_method), EIssuanceNotAuthorized);
+    self.issuance_methods.remove(&issuance_method);
+    emit(PressingIssuanceRevokedEvent<IssuanceMethod> { pressing_id: cap.pressing_id });
 }
 
 public fun uid_mut(self: &mut Pressing, cap: &PressingAdminCap): &mut UID {
@@ -179,8 +173,8 @@ public fun uid_mut(self: &mut Pressing, cap: &PressingAdminCap): &mut UID {
 
 // === Package Functions ===
 
-public(package) fun issue_number<Distributor: drop>(self: &mut Pressing): u32 {
-    assert!(self.is_distributor_authorized<Distributor>(), EDistributorNotAuthorized);
+public(package) fun issue_number<IssuanceMethod: drop>(self: &mut Pressing): u32 {
+    assert!(self.is_issuance_authorized<IssuanceMethod>(), EIssuanceNotAuthorized);
     assert!(self.supply < self.max_supply, EMaxSupplyReached);
     self.supply = self.supply + 1;
     self.supply
@@ -217,7 +211,7 @@ public fun new_for_testing(
         edition,
         supply: 0,
         max_supply,
-        distributors: vec_set::empty(),
+        issuance_methods: vec_set::empty(),
     };
     (pressing, admin_cap)
 }
@@ -246,15 +240,15 @@ public fun pressing_created_fields_for_testing(
 }
 
 #[test_only]
-public fun pressing_distributor_authorized_fields_for_testing<Distributor>(
-    event: &PressingDistributorAuthorizedEvent<Distributor>,
+public fun pressing_issuance_authorized_fields_for_testing<IssuanceMethod>(
+    event: &PressingIssuanceAuthorizedEvent<IssuanceMethod>,
 ): ID {
     event.pressing_id
 }
 
 #[test_only]
-public fun pressing_distributor_revoked_fields_for_testing<Distributor>(
-    event: &PressingDistributorRevokedEvent<Distributor>,
+public fun pressing_issuance_revoked_fields_for_testing<IssuanceMethod>(
+    event: &PressingIssuanceRevokedEvent<IssuanceMethod>,
 ): ID {
     event.pressing_id
 }

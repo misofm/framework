@@ -1,0 +1,12 @@
+[package]
+name = "record_delivery"
+edition = "2024"
+license = "FSL-1.1-ALv2"
+authors = ["Miso Labs, Inc. (contact@miso.fm)"]
+
+[dependencies]
+miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "824594399a0c0f7de15e96800bbcbbb3427be6d2", modes = ["test"] }
+record = { local = "../record" }
+bps = { git = "https://github.com/unconfirmedlabs/bps.git", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b", modes = ["test"] }
+release_license = { local = "../release_license" }
+record_sale = { local = "../record_sale", modes = ["test"] }

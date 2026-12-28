@@ -55,7 +55,7 @@ event only when a description was actually removed. Views emit nothing.
 ## Dependencies
 
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `bc547c79a2d3a6db6543ba7b12260ce70b93731c` — `Release`, `ReleaseAdminCap`,
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2` — `Release`, `ReleaseAdminCap`,
   and cap-gated `uid_mut`.
 
 ## Publishing

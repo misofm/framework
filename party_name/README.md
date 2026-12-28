@@ -53,7 +53,7 @@ wrong cap.
 ## Dependencies
 
 - [`miso_party`](https://github.com/misofm/party-protocol) at
-  `b16e05982844453b286937cc085d573a92d7cea4` — the `Party` authorization
+  `12b628fec89fd72ec96f22f709aa123658fa35db` — the `Party` authorization
   core, the first generation without a core name.
 
 This is an exact Git pin; the manifest has no local-path dependencies.

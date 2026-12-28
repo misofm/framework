@@ -5,17 +5,17 @@
 module record::record_tests;
 
 use bps::bps;
-use miso_music::release::{Self, Release, ReleaseAdminCap};
+use miso_music::{recording, release::{Self, Release, ReleaseAdminCap}};
 use record::{pressing::{Self, Pressing}, record::{Self, Record}};
 use release_license::release_license::{Self, ReleaseLicense};
 use std::{type_name, u32, unit_test::{assert_eq, destroy}};
 use sui::{derived_object, dynamic_field as df, event, test_scenario as ts};
 
-public struct DemoDistributor() has drop;
+public struct DemoIssuanceMethod() has drop;
 
-public struct ReplacementDistributor() has drop;
+public struct ReplacementIssuanceMethod() has drop;
 
-public struct ImpostorDistributor() has drop;
+public struct ImpostorIssuanceMethod() has drop;
 
 public struct DemoKey() has copy, drop, store;
 
@@ -23,52 +23,51 @@ fun id(addr: address): ID {
     object::id_from_address(addr)
 }
 
-fun demo_distributor(): DemoDistributor {
-    DemoDistributor()
+fun demo_issuance_method(): DemoIssuanceMethod {
+    DemoIssuanceMethod()
 }
 
-fun replacement_distributor(): ReplacementDistributor {
-    ReplacementDistributor()
+fun replacement_issuance_method(): ReplacementIssuanceMethod {
+    ReplacementIssuanceMethod()
 }
 
-fun impostor_distributor(): ImpostorDistributor {
-    ImpostorDistributor()
+fun impostor_issuance_method(): ImpostorIssuanceMethod {
+    ImpostorIssuanceMethod()
 }
 
 fun new_release(ctx: &mut TxContext): (Release, ReleaseAdminCap) {
     release::new_for_testing(vector[], ctx)
 }
 
-fun licensed(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense) {
-    let (mut release, release_cap) = release::new_for_testing(vector[id(@0xF1)], ctx);
-    let mut license = release_license::new(
-        &mut release,
-        &release_cap,
-        vector[bps::new(10_000)],
-    );
-    license.approve_distributor<DemoDistributor>(&release_cap);
-    license.approve_distributor<ReplacementDistributor>(&release_cap);
-    (release, release_cap, license)
+public(package) fun licensed(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense) {
+    let (mut track, track_cap) = recording::new_for_testing(id(@0xF1), ctx);
+    let (mut release, cap) = release::new(vector[release::new_release_track(&track)], ctx);
+    let splits = vector[bps::new(10_000)];
+    let mut license = release_license::new(&mut release, &cap, splits);
+    license.authorize(&mut track, &track_cap, &release, splits);
+    destroy(track);
+    destroy(track_cap);
+    (release, cap, license)
 }
 
 #[test]
-fun authorized_distributor_presses_a_self_describing_extensible_record() {
+fun authorized_issuance_method_presses_a_self_describing_extensible_record() {
     let mut ctx = tx_context::new_from_hint(@0xA, 0, 0, 0, 0);
     let (release, release_cap, license) = licensed(&mut ctx);
     let release_id = object::id(&release);
     let (mut pressing, admin_cap) = pressing::new_for_testing(release_id, 2, 100, &mut ctx);
-    pressing.authorize_distributor<DemoDistributor>(&admin_cap, &license);
+    pressing.authorize_issuance<DemoIssuanceMethod>(&admin_cap);
     let pressing_id = object::id(&pressing);
-    let mut r = record::new(&mut pressing, demo_distributor());
+    let mut r = record::new(&mut pressing, &license, demo_issuance_method());
     assert_eq!(r.release_id(), release_id);
     assert_eq!(r.pressing_id(), pressing_id);
     assert_eq!(r.edition(), 2);
     assert_eq!(r.number(), 1);
     assert_eq!(pressing.supply(), 1);
     assert_eq!(pressing.max_supply(), 100);
-    assert!(pressing.is_distributor_authorized<DemoDistributor>());
+    assert!(pressing.is_issuance_authorized<DemoIssuanceMethod>());
     assert_eq!(object::id_address(&r), record::derive_address(&pressing, 1));
-    let mut created_events = event::events_by_type<record::RecordCreatedEvent<DemoDistributor>>();
+    let mut created_events = event::events_by_type<record::RecordCreatedEvent<DemoIssuanceMethod>>();
     assert_eq!(created_events.length(), 1);
     let (
         event_record_id,
@@ -107,11 +106,11 @@ fun pressings_allocate_edition_local_sequences() {
     let release_id = object::id(&release);
     let (mut first_pressing, first_cap) = pressing::new_for_testing(release_id, 1, 100, &mut ctx);
     let (mut second_pressing, second_cap) = pressing::new_for_testing(release_id, 2, 100, &mut ctx);
-    first_pressing.authorize_distributor<DemoDistributor>(&first_cap, &license);
-    second_pressing.authorize_distributor<DemoDistributor>(&second_cap, &license);
-    let first = record::new(&mut first_pressing, demo_distributor());
-    let second = record::new(&mut second_pressing, demo_distributor());
-    let third = record::new(&mut first_pressing, demo_distributor());
+    first_pressing.authorize_issuance<DemoIssuanceMethod>(&first_cap);
+    second_pressing.authorize_issuance<DemoIssuanceMethod>(&second_cap);
+    let first = record::new(&mut first_pressing, &license, demo_issuance_method());
+    let second = record::new(&mut second_pressing, &license, demo_issuance_method());
+    let third = record::new(&mut first_pressing, &license, demo_issuance_method());
     assert_eq!(first.number(), 1);
     assert_eq!(second.number(), 1);
     assert_eq!(third.number(), 2);
@@ -135,7 +134,7 @@ fun pressings_allocate_edition_local_sequences() {
 }
 
 #[test]
-fun distributor_replacement_continues_the_pressing_sequence() {
+fun issuance_method_replacement_continues_the_pressing_sequence() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut pressing, admin_cap) = pressing::new_for_testing(
@@ -144,39 +143,39 @@ fun distributor_replacement_continues_the_pressing_sequence() {
         100,
         &mut ctx,
     );
-    pressing.authorize_distributor<DemoDistributor>(&admin_cap, &license);
-    let first = record::new(&mut pressing, demo_distributor());
-    pressing.authorize_distributor<ReplacementDistributor>(&admin_cap, &license);
-    let second = record::new(&mut pressing, replacement_distributor());
-    pressing.revoke_distributor<DemoDistributor>(&admin_cap);
-    let third = record::new(&mut pressing, replacement_distributor());
+    pressing.authorize_issuance<DemoIssuanceMethod>(&admin_cap);
+    let first = record::new(&mut pressing, &license, demo_issuance_method());
+    pressing.authorize_issuance<ReplacementIssuanceMethod>(&admin_cap);
+    let second = record::new(&mut pressing, &license, replacement_issuance_method());
+    pressing.revoke_issuance<DemoIssuanceMethod>(&admin_cap);
+    let third = record::new(&mut pressing, &license, replacement_issuance_method());
     assert_eq!(first.number(), 1);
     assert_eq!(second.number(), 2);
     assert_eq!(third.number(), 3);
-    assert!(!pressing.is_distributor_authorized<DemoDistributor>());
-    assert!(pressing.is_distributor_authorized<ReplacementDistributor>());
+    assert!(!pressing.is_issuance_authorized<DemoIssuanceMethod>());
+    assert!(pressing.is_issuance_authorized<ReplacementIssuanceMethod>());
     let pressing_id = object::id(&pressing);
     let authorized = event::events_by_type<
-        pressing::PressingDistributorAuthorizedEvent<DemoDistributor>,
+        pressing::PressingIssuanceAuthorizedEvent<DemoIssuanceMethod>,
     >();
     assert_eq!(authorized.length(), 1);
     assert_eq!(
-        pressing::pressing_distributor_authorized_fields_for_testing(&authorized[0]),
+        pressing::pressing_issuance_authorized_fields_for_testing(&authorized[0]),
         pressing_id,
     );
     let replacement_authorized = event::events_by_type<
-        pressing::PressingDistributorAuthorizedEvent<ReplacementDistributor>,
+        pressing::PressingIssuanceAuthorizedEvent<ReplacementIssuanceMethod>,
     >();
     assert_eq!(replacement_authorized.length(), 1);
     assert_eq!(
-        pressing::pressing_distributor_authorized_fields_for_testing(&replacement_authorized[0]),
+        pressing::pressing_issuance_authorized_fields_for_testing(&replacement_authorized[0]),
         pressing_id,
     );
     let revoked = event::events_by_type<
-        pressing::PressingDistributorRevokedEvent<DemoDistributor>,
+        pressing::PressingIssuanceRevokedEvent<DemoIssuanceMethod>,
     >();
     assert_eq!(revoked.length(), 1);
-    assert_eq!(pressing::pressing_distributor_revoked_fields_for_testing(&revoked[0]), pressing_id);
+    assert_eq!(pressing::pressing_issuance_revoked_fields_for_testing(&revoked[0]), pressing_id);
     first.destroy();
     second.destroy();
     third.destroy();
@@ -187,32 +186,28 @@ fun distributor_replacement_continues_the_pressing_sequence() {
     destroy(license);
 }
 
-#[test, expected_failure(abort_code = pressing::EDistributorNotAuthorized)]
-fun unauthorized_distributor_cannot_press() {
+#[test, expected_failure(abort_code = pressing::EIssuanceNotAuthorized)]
+fun unauthorized_issuance_method_cannot_press() {
     let mut ctx = tx_context::dummy();
-    let (mut pressing, admin_cap) = pressing::new_for_testing(id(@0xBEEF), 1, 100, &mut ctx);
-    let record = record::new(&mut pressing, impostor_distributor());
-    record.destroy();
-    destroy(pressing);
-    destroy(admin_cap);
-}
-
-#[test, expected_failure(abort_code = pressing::EDistributorNotApproved)]
-fun unapproved_distributor_cannot_be_authorized_on_pressing() {
-    let mut ctx = tx_context::dummy();
-    let (release, _release_cap, license) = licensed(&mut ctx);
-    let (mut pressing, admin_cap) = pressing::new_for_testing(
-        object::id(&release),
-        1,
-        100,
-        &mut ctx,
-    );
-    pressing.authorize_distributor<ImpostorDistributor>(&admin_cap, &license);
+    let (mut release, cap, license) = licensed(&mut ctx);
+    let (mut pressing, _admin_cap) = pressing::new(&mut release, &cap, 1, 100);
+    let _record = record::new(&mut pressing, &license, impostor_issuance_method());
     abort
 }
 
-#[test, expected_failure(abort_code = pressing::EWrongReleaseLicense)]
-fun wrong_release_license_cannot_authorize_distributor() {
+#[test, expected_failure(abort_code = record::ELicenseNotAuthorized)]
+fun an_authorized_issuance_method_cannot_mint_before_recording_consent() {
+    let mut ctx = tx_context::dummy();
+    let (mut release, cap) = release::new_for_testing(vector[id(@0xF1)], &mut ctx);
+    let license = release_license::new(&mut release, &cap, vector[bps::new(10_000)]);
+    let (mut pressing, admin_cap) = pressing::new(&mut release, &cap, 1, 100);
+    pressing.authorize_issuance<DemoIssuanceMethod>(&admin_cap);
+    let _record = record::new(&mut pressing, &license, demo_issuance_method());
+    abort
+}
+
+#[test, expected_failure(abort_code = record::EWrongReleaseLicense)]
+fun wrong_release_license_cannot_mint() {
     let mut ctx = tx_context::dummy();
     let (release, _release_cap, _license) = licensed(&mut ctx);
     let (_other, _other_cap, other_license) = licensed(&mut ctx);
@@ -222,12 +217,13 @@ fun wrong_release_license_cannot_authorize_distributor() {
         100,
         &mut ctx,
     );
-    pressing.authorize_distributor<DemoDistributor>(&admin_cap, &other_license);
+    pressing.authorize_issuance<DemoIssuanceMethod>(&admin_cap);
+    let _record = record::new(&mut pressing, &other_license, demo_issuance_method());
     abort
 }
 
-#[test, expected_failure(abort_code = pressing::EDistributorNotAuthorized)]
-fun revoked_distributor_cannot_press() {
+#[test, expected_failure(abort_code = pressing::EIssuanceNotAuthorized)]
+fun revoked_issuance_method_cannot_press() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut pressing, admin_cap) = pressing::new_for_testing(
@@ -236,9 +232,9 @@ fun revoked_distributor_cannot_press() {
         100,
         &mut ctx,
     );
-    pressing.authorize_distributor<DemoDistributor>(&admin_cap, &license);
-    pressing.revoke_distributor<DemoDistributor>(&admin_cap);
-    let record = record::new(&mut pressing, demo_distributor());
+    pressing.authorize_issuance<DemoIssuanceMethod>(&admin_cap);
+    pressing.revoke_issuance<DemoIssuanceMethod>(&admin_cap);
+    let record = record::new(&mut pressing, &license, demo_issuance_method());
     record.destroy();
     destroy(pressing);
     destroy(admin_cap);
@@ -257,12 +253,12 @@ fun capped_pressing_rejects_the_next_record_after_its_maximum() {
         2,
         &mut ctx,
     );
-    pressing.authorize_distributor<DemoDistributor>(&admin_cap, &license);
-    let first = record::new(&mut pressing, demo_distributor());
-    let second = record::new(&mut pressing, demo_distributor());
+    pressing.authorize_issuance<DemoIssuanceMethod>(&admin_cap);
+    let first = record::new(&mut pressing, &license, demo_issuance_method());
+    let second = record::new(&mut pressing, &license, demo_issuance_method());
     first.destroy();
     second.destroy();
-    let record = record::new(&mut pressing, demo_distributor());
+    let record = record::new(&mut pressing, &license, demo_issuance_method());
     record.destroy();
     destroy(pressing);
     destroy(admin_cap);
@@ -344,7 +340,7 @@ fun release_cannot_create_the_same_edition_twice() {
 }
 
 #[test, expected_failure(abort_code = pressing::EUnauthorized)]
-fun distributor_authorization_requires_the_matching_pressing_cap() {
+fun issuance_method_authorization_requires_the_matching_pressing_cap() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut pressing, admin_cap) = pressing::new_for_testing(
@@ -354,7 +350,7 @@ fun distributor_authorization_requires_the_matching_pressing_cap() {
         &mut ctx,
     );
     let foreign_cap = pressing::foreign_admin_cap_for_testing(id(@0xDEAD), &mut ctx);
-    pressing.authorize_distributor<DemoDistributor>(&foreign_cap, &license);
+    pressing.authorize_issuance<DemoIssuanceMethod>(&foreign_cap);
     destroy(pressing);
     destroy(admin_cap);
     destroy(foreign_cap);
@@ -409,8 +405,8 @@ fun record_supports_framework_public_transfer() {
         100,
         scenario.ctx(),
     );
-    pressing.authorize_distributor<DemoDistributor>(&admin_cap, &license);
-    let record = record::new(&mut pressing, demo_distributor());
+    pressing.authorize_issuance<DemoIssuanceMethod>(&admin_cap);
+    let record = record::new(&mut pressing, &license, demo_issuance_method());
     let record_id = object::id(&record);
     destroy(pressing);
     destroy(admin_cap);
@@ -491,15 +487,15 @@ fun predecessor_must_belong_to_the_same_release() {
 }
 
 #[test, expected_failure(abort_code = pressing::EMaxSupplyReached)]
-fun distributor_rotation_cannot_reset_the_supply_cap() {
+fun issuance_method_rotation_cannot_reset_the_supply_cap() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut p, cap) = pressing::new_for_testing(object::id(&release), 1, 1, &mut ctx);
-    p.authorize_distributor<DemoDistributor>(&cap, &license);
-    record::new(&mut p, demo_distributor()).destroy();
-    p.revoke_distributor<DemoDistributor>(&cap);
-    p.authorize_distributor<ReplacementDistributor>(&cap, &license);
-    record::new(&mut p, replacement_distributor()).destroy();
+    p.authorize_issuance<DemoIssuanceMethod>(&cap);
+    record::new(&mut p, &license, demo_issuance_method()).destroy();
+    p.revoke_issuance<DemoIssuanceMethod>(&cap);
+    p.authorize_issuance<ReplacementIssuanceMethod>(&cap);
+    record::new(&mut p, &license, replacement_issuance_method()).destroy();
     destroy(p);
     destroy(cap);
     destroy(release);
@@ -514,11 +510,11 @@ fun boundary_editions_preserve_record_and_event_provenance() {
     let release_id = object::id(&release);
     vector[1u16, 65_535u16].do!(|edition| {
         let (mut p, cap) = pressing::new_for_testing(release_id, edition, 1, &mut ctx);
-        p.authorize_distributor<DemoDistributor>(&cap, &license);
-        let r = record::new(&mut p, demo_distributor());
+        p.authorize_issuance<DemoIssuanceMethod>(&cap);
+        let r = record::new(&mut p, &license, demo_issuance_method());
         assert_eq!(p.edition(), edition);
         assert_eq!(r.edition(), edition);
-        let mut events = event::events_by_type<record::RecordCreatedEvent<DemoDistributor>>();
+        let mut events = event::events_by_type<record::RecordCreatedEvent<DemoIssuanceMethod>>();
         let (_, event_pressing_id, _, _, _) = record::record_created_fields_for_testing(
             &events.pop_back(),
         );
@@ -604,9 +600,9 @@ fun record_presses_up_to_the_maximum_supply() {
     let max = u32::max_value!();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut p, cap) = pressing::new_for_testing(object::id(&release), 1, max, &mut ctx);
-    p.authorize_distributor<DemoDistributor>(&cap, &license);
+    p.authorize_issuance<DemoIssuanceMethod>(&cap);
     p.set_supply_for_testing(max - 1);
-    let r = record::new(&mut p, demo_distributor());
+    let r = record::new(&mut p, &license, demo_issuance_method());
     assert_eq!(r.number(), max);
     assert_eq!(p.supply(), max);
     r.destroy();
@@ -623,9 +619,9 @@ fun maximum_supply_rejects_the_next_record() {
     let max = u32::max_value!();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut p, cap) = pressing::new_for_testing(object::id(&release), 1, max, &mut ctx);
-    p.authorize_distributor<DemoDistributor>(&cap, &license);
+    p.authorize_issuance<DemoIssuanceMethod>(&cap);
     p.set_supply_for_testing(max);
-    record::new(&mut p, demo_distributor()).destroy();
+    record::new(&mut p, &license, demo_issuance_method()).destroy();
     destroy(p);
     destroy(cap);
     destroy(release);
@@ -638,11 +634,11 @@ fun shared_pressing_presses_the_next_record() {
     let mut scenario = ts::begin(@0xA);
     let (release, release_cap, license) = licensed(scenario.ctx());
     let (mut p, cap) = pressing::new_for_testing(object::id(&release), 1, 10, scenario.ctx());
-    p.authorize_distributor<DemoDistributor>(&cap, &license);
+    p.authorize_issuance<DemoIssuanceMethod>(&cap);
     p.share();
     scenario.next_tx(@0xB);
     let mut p = scenario.take_shared<Pressing>();
-    let r = record::new(&mut p, demo_distributor());
+    let r = record::new(&mut p, &license, demo_issuance_method());
     assert_eq!(r.number(), 1);
     assert_eq!(object::id_address(&r), record::derive_address(&p, 1));
     assert_eq!(p.supply(), 1);
@@ -661,11 +657,11 @@ fun release_to_record_derivation_chain() {
     let (mut release, release_cap, license) = licensed(&mut ctx);
     let release_id = object::id(&release);
     let (mut p, cap) = pressing::new(&mut release, &release_cap, 1, 10);
-    p.authorize_distributor<DemoDistributor>(&cap, &license);
+    p.authorize_issuance<DemoIssuanceMethod>(&cap);
     let pressing_id = object::id(&p);
     assert_eq!(pressing_id.to_address(), pressing::derive_address(&release, 1));
-    let first = record::new(&mut p, demo_distributor());
-    let second = record::new(&mut p, demo_distributor());
+    let first = record::new(&mut p, &license, demo_issuance_method());
+    let second = record::new(&mut p, &license, demo_issuance_method());
     assert_eq!(object::id_address(&first), record::derive_address(&p, 1));
     assert_eq!(object::id_address(&second), record::derive_address(&p, 2));
     assert_eq!(first.release_id(), release_id);
@@ -680,16 +676,16 @@ fun release_to_record_derivation_chain() {
 }
 
 #[test]
-fun revoking_one_of_two_distributors_keeps_the_other() {
+fun revoking_one_of_two_issuance_methods_keeps_the_other() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut p, cap) = pressing::new_for_testing(object::id(&release), 1, 10, &mut ctx);
-    p.authorize_distributor<DemoDistributor>(&cap, &license);
-    p.authorize_distributor<ReplacementDistributor>(&cap, &license);
-    p.revoke_distributor<DemoDistributor>(&cap);
-    assert!(!p.is_distributor_authorized<DemoDistributor>());
-    assert!(p.is_distributor_authorized<ReplacementDistributor>());
-    assert!(!p.is_distributor_authorized<ImpostorDistributor>());
+    p.authorize_issuance<DemoIssuanceMethod>(&cap);
+    p.authorize_issuance<ReplacementIssuanceMethod>(&cap);
+    p.revoke_issuance<DemoIssuanceMethod>(&cap);
+    assert!(!p.is_issuance_authorized<DemoIssuanceMethod>());
+    assert!(p.is_issuance_authorized<ReplacementIssuanceMethod>());
+    assert!(!p.is_issuance_authorized<ImpostorIssuanceMethod>());
     destroy(p);
     destroy(cap);
     destroy(release);
@@ -698,24 +694,24 @@ fun revoking_one_of_two_distributors_keeps_the_other() {
 }
 
 #[test]
-fun distributors_view_lists_authorized_types() {
+fun issuance_methods_view_lists_authorized_types() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = licensed(&mut ctx);
     let (mut p, cap) = pressing::new_for_testing(object::id(&release), 1, 10, &mut ctx);
-    assert!(p.distributors().is_empty());
-    p.authorize_distributor<DemoDistributor>(&cap, &license);
-    p.authorize_distributor<ReplacementDistributor>(&cap, &license);
+    assert!(p.issuance_methods().is_empty());
+    p.authorize_issuance<DemoIssuanceMethod>(&cap);
+    p.authorize_issuance<ReplacementIssuanceMethod>(&cap);
     assert_eq!(
-        *p.distributors().keys(),
+        *p.issuance_methods().keys(),
         vector[
-            type_name::with_defining_ids<DemoDistributor>(),
-            type_name::with_defining_ids<ReplacementDistributor>(),
+            type_name::with_defining_ids<DemoIssuanceMethod>(),
+            type_name::with_defining_ids<ReplacementIssuanceMethod>(),
         ],
     );
-    p.revoke_distributor<DemoDistributor>(&cap);
+    p.revoke_issuance<DemoIssuanceMethod>(&cap);
     assert_eq!(
-        *p.distributors().keys(),
-        vector[type_name::with_defining_ids<ReplacementDistributor>()],
+        *p.issuance_methods().keys(),
+        vector[type_name::with_defining_ids<ReplacementIssuanceMethod>()],
     );
     destroy(p);
     destroy(cap);

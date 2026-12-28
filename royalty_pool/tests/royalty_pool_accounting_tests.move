@@ -376,3 +376,33 @@ fun whale_claim_cycles_stay_solvent() {
     destroy(reserve);
     sc.end();
 }
+
+#[test]
+fun staggered_claims_preserve_a_two_to_three_split() {
+    let mut sc = begin();
+    let (id, mut reserve) = setup<TEST_CURRENCY>(&mut sc);
+    sc.next_tx(ALICE);
+    let mut pool = sc.take_shared_by_id<RoyaltyPool<TEST_CURRENCY>>(id);
+    let root = sc.take_shared<AccumulatorRoot>();
+    let mut a = royalty_pool_stake::new(reserve.split(2), sc.ctx());
+    let mut b = royalty_pool_stake::new(reserve.split(3), sc.ctx());
+    pool.register_stake(&mut a, &root);
+    pool.register_stake(&mut b, &root);
+    let mut paid = 0;
+    10u64.do!(|i| {
+        pool.deposit(balance::create_for_testing<TEST_CURRENCY>(1));
+        paid = paid + pool.claim_royalties(&mut a).destroy_for_testing();
+        assert_eq!(paid, (i + 1) * 2 / 5);
+        assert_eq!(pool.pending_royalties(&b), (i + 1) * 3 / 5);
+        assert_eq!(pool.balance_value() + paid, i + 1);
+    });
+    assert_eq!(unregister(&mut pool, &mut b, &root), 6);
+    assert_eq!(unregister(&mut pool, &mut a, &root), 0);
+    assert_eq!(pool.balance_value(), 0);
+    test_scenario::return_shared(pool);
+    test_scenario::return_shared(root);
+    destroy(a);
+    destroy(b);
+    destroy(reserve);
+    sc.end();
+}

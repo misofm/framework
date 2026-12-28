@@ -1,0 +1,72 @@
+[package]
+name = "functional_checks"
+edition = "2024"
+license = "FSL-1.1-ALv2"
+authors = ["Miso Labs, Inc. (contact@miso.fm)"]
+
+[dependencies]
+miso_music = { git = "https://github.com/misofm/music-protocol.git", rev = "824594399a0c0f7de15e96800bbcbbb3427be6d2" }
+language_code = { git = "https://github.com/unconfirmedlabs/language_code.git", rev = "0b317ca1e9122c75440e4d2c801079feb4b7a366" }
+miso_party = { git = "https://github.com/misofm/party-protocol.git", rev = "12b628fec89fd72ec96f22f709aa123658fa35db" }
+party_link = { local = "../party_link" }
+party_name = { local = "../party_name" }
+party_hero = { local = "../party_hero" }
+party_avatar = { local = "../party_avatar" }
+party_profile = { local = "../party_profile" }
+composition_lyrics = { local = "../composition_lyrics" }
+composition_title = { local = "../composition_title" }
+recording_language = { local = "../recording_language" }
+recording_advisory = { local = "../recording_advisory" }
+release_title = { local = "../release_title" }
+release_kind = { local = "../release_kind" }
+release_description = { local = "../release_description" }
+cover_art = { local = "../cover_art" }
+release_cover_art = { local = "../release_cover_art" }
+release_track_iterator = { local = "../release_track_iterator" }
+release_track_data = { local = "../release_track_data" }
+genre = { local = "../genre" }
+party_genre = { local = "../party_genre" }
+recording_genre = { local = "../recording_genre" }
+release_genre = { local = "../release_genre" }
+credit = { local = "../credit" }
+composition_credits = { local = "../composition_credits" }
+recording_credits = { local = "../recording_credits" }
+release_credits = { local = "../release_credits" }
+audio_channel_layout = { local = "../audio_channel_layout" }
+audio_format_pcm = { local = "../audio_format_pcm" }
+party_link_amazon_music = { local = "../party_link/platforms/party_link_amazon_music" }
+party_link_apple_music = { local = "../party_link/platforms/party_link_apple_music" }
+party_link_audiomack = { local = "../party_link/platforms/party_link_audiomack" }
+party_link_bandcamp = { local = "../party_link/platforms/party_link_bandcamp" }
+party_link_bandsintown = { local = "../party_link/platforms/party_link_bandsintown" }
+party_link_bluesky = { local = "../party_link/platforms/party_link_bluesky" }
+party_link_custom = { local = "../party_link/platforms/party_link_custom" }
+party_link_deezer = { local = "../party_link/platforms/party_link_deezer" }
+party_link_discord = { local = "../party_link/platforms/party_link_discord" }
+party_link_email = { local = "../party_link/platforms/party_link_email" }
+party_link_facebook = { local = "../party_link/platforms/party_link_facebook" }
+party_link_instagram = { local = "../party_link/platforms/party_link_instagram" }
+party_link_merch = { local = "../party_link/platforms/party_link_merch" }
+party_link_patreon = { local = "../party_link/platforms/party_link_patreon" }
+party_link_songkick = { local = "../party_link/platforms/party_link_songkick" }
+party_link_soundcloud = { local = "../party_link/platforms/party_link_soundcloud" }
+party_link_spotify = { local = "../party_link/platforms/party_link_spotify" }
+party_link_threads = { local = "../party_link/platforms/party_link_threads" }
+party_link_tidal = { local = "../party_link/platforms/party_link_tidal" }
+party_link_tiktok = { local = "../party_link/platforms/party_link_tiktok" }
+party_link_twitch = { local = "../party_link/platforms/party_link_twitch" }
+party_link_website = { local = "../party_link/platforms/party_link_website" }
+party_link_x = { local = "../party_link/platforms/party_link_x" }
+party_link_youtube = { local = "../party_link/platforms/party_link_youtube" }
+party_link_youtube_music = { local = "../party_link/platforms/party_link_youtube_music" }
+player = { local = "../player" }
+player_wallet = { local = "../player_wallet" }
+player_storage = { local = "../player_storage" }
+party_featured_pressing = { local = "../party_featured_pressing" }
+party_wallet = { local = "../party_wallet" }
+record = { local = "../record" }
+record_access = { local = "../record_access" }
+record_audience_seal = { local = "../record_audience_seal" }
+release_license = { local = "../release_license" }
+record_sale = { local = "../record_sale" }
+bps = { git = "https://github.com/unconfirmedlabs/bps.git", rev = "4ca1972a67d35c972ca567de7b08315e3778e52b" }

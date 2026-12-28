@@ -63,7 +63,7 @@ An identity shorter than 96 bytes aborts with `EOutOfRange` (0) at
 - [`record_access`](../record_access), by local path: `RecordAccess`,
   `owner` and `release_id`.
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `430424a678f2387090850417eacbaa1bb46d1fb7`: `Recording` and
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2`: `Recording` and
   `RecordingAdminCap`.
 - [`audio`](../audio) and [`recording_master`](../recording_master), by local path;
   [`ori`](https://github.com/unconfirmedlabs/ori) (`move` subdirectory) at

@@ -53,7 +53,7 @@ All writes require `&PartyAdminCap` for the exact party and go through
 ## Dependencies
 
 - [`miso_party`](https://github.com/misofm/party-protocol) at
-  `b16e05982844453b286937cc085d573a92d7cea4` — `Party` authorization.
+  `12b628fec89fd72ec96f22f709aa123658fa35db` — `Party` authorization.
 - [`genre`](../genre), a local path dependency in this repository —
   the canonical shared genre vocabulary.
 

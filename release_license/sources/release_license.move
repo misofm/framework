@@ -7,7 +7,6 @@ use bps::bps::{Self, BPS};
 use hikida::hikida;
 use miso_music::{recording::{Recording, RecordingAdminCap}, release::{Release, ReleaseAdminCap}};
 use royalty_pool::royalty_pool;
-use std::type_name::{Self, TypeName};
 use sui::{
     accumulator::AccumulatorRoot,
     balance::Balance,
@@ -16,8 +15,7 @@ use sui::{
     derived_object,
     dynamic_field as df,
     event::emit,
-    transfer::Receiving,
-    vec_set::{Self, VecSet}
+    transfer::Receiving
 };
 
 // === Errors ===
@@ -32,8 +30,6 @@ const ESplitsLocked: u64 = 6;
 const EUnauthorized: u64 = 7;
 const ERecordingAlreadyAuthorized: u64 = 8;
 const ESplitsChanged: u64 = 9;
-const EDistributorAlreadyApproved: u64 = 10;
-const EDistributorNotApproved: u64 = 11;
 
 // === Structs ===
 
@@ -42,7 +38,6 @@ public struct ReleaseLicense has key {
     state: ReleaseLicenseState,
     release_id: ID,
     splits: vector<BPS>,
-    distributors: VecSet<TypeName>,
 }
 
 public struct ReleaseLicenseKey() has copy, drop, store;
@@ -72,16 +67,6 @@ public struct ReleaseLicenseSplitsSetEvent has copy, drop {
     release_id: ID,
     license_id: ID,
     splits_bps: vector<u16>,
-}
-
-public struct ReleaseLicenseDistributorApprovedEvent<phantom Distributor> has copy, drop {
-    release_id: ID,
-    license_id: ID,
-}
-
-public struct ReleaseLicenseDistributorRemovedEvent<phantom Distributor> has copy, drop {
-    release_id: ID,
-    license_id: ID,
 }
 
 public struct ReleaseAuthorizationGrantedEvent has copy, drop {
@@ -226,14 +211,6 @@ public fun release_authorization_count(recording: &Recording): u64 {
     if (df::exists(recording.uid(), key)) *df::borrow(recording.uid(), key) else 0
 }
 
-public fun is_distributor_approved<Distributor>(self: &ReleaseLicense): bool {
-    self.distributors.contains(&type_name::with_defining_ids<Distributor>())
-}
-
-public fun approved_distributors(self: &ReleaseLicense): &VecSet<TypeName> {
-    &self.distributors
-}
-
 // === Admin Functions ===
 
 public fun new(release: &mut Release, cap: &ReleaseAdminCap, splits: vector<BPS>): ReleaseLicense {
@@ -245,7 +222,6 @@ public fun new(release: &mut Release, cap: &ReleaseAdminCap, splits: vector<BPS>
         state: ReleaseLicenseState::Authorizing { authorized_recording_count: 0 },
         release_id,
         splits,
-        distributors: vec_set::empty(),
     };
     emit(ReleaseLicenseCreatedEvent {
         release_id,
@@ -265,36 +241,6 @@ public fun set_splits(self: &mut ReleaseLicense, cap: &ReleaseAdminCap, splits: 
         release_id: self.release_id,
         license_id: object::id(self),
         splits_bps: splits_bps(&self.splits),
-    });
-}
-
-public fun approve_distributor<Distributor: drop>(
-    self: &mut ReleaseLicense,
-    cap: &ReleaseAdminCap,
-) {
-    assert!(cap.release_id() == self.release_id, EUnauthorized);
-    assert!(self.authorized_recording_count() == 0, ESplitsLocked);
-    let distributor = type_name::with_defining_ids<Distributor>();
-    assert!(!self.distributors.contains(&distributor), EDistributorAlreadyApproved);
-    self.distributors.insert(distributor);
-    emit(ReleaseLicenseDistributorApprovedEvent<Distributor> {
-        release_id: self.release_id,
-        license_id: object::id(self),
-    });
-}
-
-public fun remove_distributor<Distributor: drop>(
-    self: &mut ReleaseLicense,
-    cap: &ReleaseAdminCap,
-) {
-    assert!(cap.release_id() == self.release_id, EUnauthorized);
-    assert!(self.authorized_recording_count() == 0, ESplitsLocked);
-    let distributor = type_name::with_defining_ids<Distributor>();
-    assert!(self.distributors.contains(&distributor), EDistributorNotApproved);
-    self.distributors.remove(&distributor);
-    emit(ReleaseLicenseDistributorRemovedEvent<Distributor> {
-        release_id: self.release_id,
-        license_id: object::id(self),
     });
 }
 
@@ -403,20 +349,6 @@ public fun release_license_splits_set_fields_for_testing(
     event: &ReleaseLicenseSplitsSetEvent,
 ): (ID, ID, vector<u16>) {
     (event.release_id, event.license_id, event.splits_bps)
-}
-
-#[test_only]
-public fun release_license_distributor_approved_fields_for_testing<Distributor>(
-    event: &ReleaseLicenseDistributorApprovedEvent<Distributor>,
-): (ID, ID) {
-    (event.release_id, event.license_id)
-}
-
-#[test_only]
-public fun release_license_distributor_removed_fields_for_testing<Distributor>(
-    event: &ReleaseLicenseDistributorRemovedEvent<Distributor>,
-): (ID, ID) {
-    (event.release_id, event.license_id)
 }
 
 #[test_only]

@@ -22,8 +22,7 @@ the master's owner may decrypt it.
 
 ### Writes (cap-gated)
 
-Both take the recording's `&RecordingAdminCap`, which the
-share type binds to the recording.
+Both take the recording's `&RecordingAdminCap`, which stores its recording ID.
 
 | Function | Description | Aborts |
 |---|---|---|
@@ -60,7 +59,7 @@ Reading or removing a master as the wrong types aborts with
 ## Dependencies
 
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `430424a678f2387090850417eacbaa1bb46d1fb7`: `Recording`,
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2`: `Recording`,
   `RecordingAdminCap` and `uid_mut`.
 - [`audio`](../audio), by local path: `Audio`.
 - [`ori`](https://github.com/unconfirmedlabs/ori) (`move` subdirectory) at

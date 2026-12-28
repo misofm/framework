@@ -31,7 +31,6 @@ fun new_release(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense)
         &cap,
         vector[bps::new(6_667), bps::new(3_333)],
     );
-    license.approve_distributor<Witness>(&cap);
     let splits = *license.splits();
     release_license::authorize(&mut license, &mut first, &first_cap, &release, splits);
     release_license::authorize(&mut license, &mut second, &second_cap, &release, splits);
@@ -43,17 +42,6 @@ fun new_release(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense)
 }
 
 fun an_unauthorized_release(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense) {
-    let (mut release, cap) = an_unlicensed_release(ctx);
-    let mut license = release_license::new(
-        &mut release,
-        &cap,
-        vector[bps::new(6_667), bps::new(3_333)],
-    );
-    license.approve_distributor<Witness>(&cap);
-    (release, cap, license)
-}
-
-fun an_unapproved_release(ctx: &mut TxContext): (Release, ReleaseAdminCap, ReleaseLicense) {
     let (mut release, cap) = an_unlicensed_release(ctx);
     let license = release_license::new(
         &mut release,
@@ -75,7 +63,7 @@ fun new_sale(
     ctx: &mut TxContext,
 ): (Pressing, PressingAdminCap) {
     let (mut pressing, cap) = new_pressing(license.release_id(), max_supply, ctx);
-    sale::authorize<USD>(&mut pressing, &cap, license, price, 0);
+    sale::authorize<USD>(&mut pressing, &cap, price, 0);
     (pressing, cap)
 }
 
@@ -179,7 +167,7 @@ fun complete_sale_delivers_record_and_forwards_proceeds_to_the_tracks() {
     let release_id = object::id(&release);
     let (mut pressing, pressing_cap) = pressing::new(&mut release, &release_cap, 1, 1);
     let pressing_id = object::id(&pressing);
-    sale::authorize<USD>(&mut pressing, &pressing_cap, &license, price, 0);
+    sale::authorize<USD>(&mut pressing, &pressing_cap, price, 0);
     assert_eq!(pressing_id.to_address(), pressing::derive_address(&release, 1));
     release.share();
     license.share();
@@ -231,7 +219,7 @@ fun sale_is_cap_gated_and_observable() {
     let (mut pressing, cap) = new_pressing(object::id(&release), 100, &mut ctx);
     assert!(!sale::has_sale(&pressing));
     assert!(!sale::is_currency<USD>(&pressing));
-    sale::authorize<USD>(&mut pressing, &cap, &license, 10, 5_000);
+    sale::authorize<USD>(&mut pressing, &cap, 10, 5_000);
     assert!(sale::has_sale(&pressing));
     assert!(sale::is_currency<USD>(&pressing));
     assert!(!sale::is_currency<EUR>(&pressing));
@@ -250,7 +238,7 @@ fun authorize_emits_the_price() {
     let (release, release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_pressing(object::id(&release), 100, &mut ctx);
     let pressing_id = object::id(&pressing);
-    sale::authorize<USD>(&mut pressing, &cap, &license, 10, 0);
+    sale::authorize<USD>(&mut pressing, &cap, 10, 0);
     let added = event::events_by_type<sale::SaleAuthorizedEvent<USD>>();
     let (event_pressing_id, _, event_starts_at_ms) = sale::sale_authorized_fields_for_testing(
         &added[0],
@@ -259,7 +247,7 @@ fun authorize_emits_the_price() {
     assert_eq!(event_pressing_id, pressing_id);
     assert_eq!(authorized_prices<USD>(), vector[10]);
     assert_eq!(authorized_prices<EUR>(), vector[]);
-    assert!(pressing.is_distributor_authorized<Witness>());
+    assert!(pressing.is_issuance_authorized<Witness>());
     assert_eq!(sale::price<USD>(&pressing), 10);
     destroy(pressing);
     destroy(cap);
@@ -268,18 +256,18 @@ fun authorize_emits_the_price() {
     destroy(license);
 }
 
-#[test, expected_failure(abort_code = pressing::EDistributorNotAuthorized)]
+#[test, expected_failure(abort_code = pressing::EIssuanceNotAuthorized)]
 fun revoked_record_sale_cannot_press() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_sale(&license, 100, 10, &mut ctx);
-    pressing.revoke_distributor<Witness>(&cap);
+    pressing.revoke_issuance<Witness>(&cap);
     let record = sale::purchase(&mut pressing, &release, &license, payment<USD>(10));
     record.destroy();
     cleanup(pressing, cap, release, release_cap, license);
 }
 
-#[test, expected_failure(abort_code = sale::ENotAuthorized)]
+#[test, expected_failure(abort_code = record::ELicenseNotAuthorized)]
 fun purchase_rejects_a_release_not_every_recording_has_authorized() {
     let mut ctx = tx_context::dummy();
     let (release, _release_cap, license) = an_unauthorized_release(&mut ctx);
@@ -302,7 +290,7 @@ fun purchase_rejects_a_different_release() {
     cleanup(pressing, cap, release, release_cap, license);
 }
 
-#[test, expected_failure(abort_code = sale::EWrongRelease)]
+#[test, expected_failure(abort_code = record::EWrongReleaseLicense)]
 fun purchase_rejects_a_different_releases_license() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = new_release(&mut ctx);
@@ -316,7 +304,7 @@ fun purchase_rejects_a_different_releases_license() {
     cleanup(pressing, cap, release, release_cap, license);
 }
 
-#[test, expected_failure(abort_code = sale::EWrongRelease)]
+#[test, expected_failure(abort_code = record::EWrongReleaseLicense)]
 fun free_sale_purchase_rejects_a_different_releases_license() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = new_release(&mut ctx);
@@ -354,18 +342,17 @@ fun purchase_without_a_sale_aborts() {
     let mut ctx = tx_context::dummy();
     let (release, _release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_pressing(object::id(&release), 100, &mut ctx);
-    pressing.authorize_distributor<Witness>(&cap, &license);
+    pressing.authorize_issuance<Witness>(&cap);
     let _record = sale::purchase(&mut pressing, &release, &license, payment<USD>(10));
     abort
 }
 
 #[test, expected_failure(abort_code = pressing::EUnauthorized)]
-fun authorize_checks_the_cap_before_the_release() {
+fun authorize_checks_the_pressing_cap() {
     let mut ctx = tx_context::dummy();
-    let (_release, _release_cap, license) = new_release(&mut ctx);
     let (mut pressing, _cap) = new_pressing(id(@0xB), 100, &mut ctx);
     let foreign = pressing::foreign_admin_cap_for_testing(id(@0xDEAD), &mut ctx);
-    sale::authorize<USD>(&mut pressing, &foreign, &license, 10, 0);
+    sale::authorize<USD>(&mut pressing, &foreign, 10, 0);
     abort
 }
 
@@ -375,7 +362,7 @@ fun authorize_rejects_a_foreign_pressing_cap() {
     let (release, release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_pressing(object::id(&release), 100, &mut ctx);
     let (other, other_cap) = new_pressing(id(@0xB), 100, &mut ctx);
-    sale::authorize<USD>(&mut pressing, &other_cap, &license, 10, 0);
+    sale::authorize<USD>(&mut pressing, &other_cap, 10, 0);
     destroy(pressing);
     destroy(cap);
     destroy(release);
@@ -457,7 +444,7 @@ fun sale_supports_the_u16_maximum_edition() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = pressing::new_for_testing(object::id(&release), 65_535, 1, &mut ctx);
-    sale::authorize<USD>(&mut pressing, &cap, &license, 10, 0);
+    sale::authorize<USD>(&mut pressing, &cap, 10, 0);
     let record = sale::purchase(&mut pressing, &release, &license, payment<USD>(10));
     assert_eq!(record.edition(), 65_535);
     let purchased = event::events_by_type<sale::RecordSoldEvent<USD>>();
@@ -490,7 +477,7 @@ fun authorize_rejects_a_foreign_admin_cap() {
     let (release, release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_pressing(object::id(&release), 100, &mut ctx);
     let foreign = pressing::foreign_admin_cap_for_testing(id(@0xDEAD), &mut ctx);
-    sale::authorize<USD>(&mut pressing, &foreign, &license, 10, 0);
+    sale::authorize<USD>(&mut pressing, &foreign, 10, 0);
     destroy(pressing);
     destroy(cap);
     destroy(release);
@@ -499,42 +486,12 @@ fun authorize_rejects_a_foreign_admin_cap() {
     destroy(foreign);
 }
 
-#[test, expected_failure(abort_code = pressing::EDistributorNotApproved)]
-fun authorize_rejects_an_unapproved_distributor() {
-    let mut ctx = tx_context::dummy();
-    let (release, release_cap, license) = an_unapproved_release(&mut ctx);
-    let (mut pressing, cap) = new_pressing(object::id(&release), 100, &mut ctx);
-    sale::authorize<USD>(&mut pressing, &cap, &license, 10, 0);
-    destroy(pressing);
-    destroy(cap);
-    destroy(release);
-    destroy(release_cap);
-    destroy(license);
-}
-
-#[test, expected_failure(abort_code = pressing::EWrongReleaseLicense)]
-fun authorize_rejects_a_different_release() {
-    let mut ctx = tx_context::dummy();
-    let (release, release_cap, license) = new_release(&mut ctx);
-    let (other, other_cap, other_license) = new_release(&mut ctx);
-    let (mut pressing, cap) = new_pressing(object::id(&release), 100, &mut ctx);
-    sale::authorize<USD>(&mut pressing, &cap, &other_license, 10, 0);
-    destroy(pressing);
-    destroy(cap);
-    destroy(release);
-    destroy(release_cap);
-    destroy(license);
-    destroy(other);
-    destroy(other_cap);
-    destroy(other_license);
-}
-
-#[test, expected_failure(abort_code = pressing::EDistributorAlreadyAuthorized)]
+#[test, expected_failure(abort_code = pressing::EIssuanceAlreadyAuthorized)]
 fun authorizing_twice_aborts() {
     let mut ctx = tx_context::dummy();
     let (_release, _release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_sale(&license, 100, 10, &mut ctx);
-    sale::authorize<EUR>(&mut pressing, &cap, &license, 8, 0);
+    sale::authorize<EUR>(&mut pressing, &cap, 8, 0);
     abort
 }
 
@@ -543,8 +500,8 @@ fun authorizing_again_after_revoke_cannot_replace_the_sale() {
     let mut ctx = tx_context::dummy();
     let (_release, _release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_sale(&license, 100, 10, &mut ctx);
-    pressing.revoke_distributor<Witness>(&cap);
-    sale::authorize<USD>(&mut pressing, &cap, &license, 8, 0);
+    pressing.revoke_issuance<Witness>(&cap);
+    sale::authorize<USD>(&mut pressing, &cap, 8, 0);
     abort
 }
 
@@ -553,8 +510,8 @@ fun authorizing_again_after_revoke_cannot_add_a_second_currency() {
     let mut ctx = tx_context::dummy();
     let (_release, _release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_sale(&license, 100, 10, &mut ctx);
-    pressing.revoke_distributor<Witness>(&cap);
-    sale::authorize<EUR>(&mut pressing, &cap, &license, 8, 0);
+    pressing.revoke_issuance<Witness>(&cap);
+    sale::authorize<EUR>(&mut pressing, &cap, 8, 0);
     abort
 }
 
@@ -563,8 +520,8 @@ fun restoring_a_revoked_sale_keeps_the_original_sale() {
     let mut ctx = tx_context::dummy();
     let (release, release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = new_sale(&license, 100, 10, &mut ctx);
-    pressing.revoke_distributor<Witness>(&cap);
-    pressing.authorize_distributor<Witness>(&cap, &license);
+    pressing.revoke_issuance<Witness>(&cap);
+    pressing.authorize_issuance<Witness>(&cap);
     let record = sale::purchase(&mut pressing, &release, &license, payment<USD>(10));
     assert_eq!(sold_prices<USD>(), vector[10]);
     record.destroy();
@@ -580,7 +537,7 @@ fun scheduled_sale(
     ctx: &mut TxContext,
 ): (Pressing, PressingAdminCap) {
     let (mut pressing, cap) = new_pressing(license.release_id(), 100, ctx);
-    sale::authorize<USD>(&mut pressing, &cap, license, price, starts_at_ms);
+    sale::authorize<USD>(&mut pressing, &cap, price, starts_at_ms);
     (pressing, cap)
 }
 
@@ -719,7 +676,29 @@ fun a_second_sale_in_another_currency_aborts_even_after_revoke() {
     let mut ctx = tx_context::dummy();
     let (_release, _release_cap, license) = new_release(&mut ctx);
     let (mut pressing, cap) = scheduled_sale(&license, 10, 1_000, &mut ctx);
-    pressing.revoke_distributor<Witness>(&cap);
-    sale::authorize<EUR>(&mut pressing, &cap, &license, 8, 0);
+    pressing.revoke_issuance<Witness>(&cap);
+    sale::authorize<EUR>(&mut pressing, &cap, 8, 0);
     abort
+}
+
+#[test]
+fun rescheduled_sale_keeps_numbering_and_rounds_each_purchase() {
+    let mut scenario = begin_at(500);
+    let (release, release_cap, license) = new_release(scenario.ctx());
+    let (mut pressing, cap) = scheduled_sale(&license, 10, 1_000, scenario.ctx());
+    sale::update<USD>(&mut pressing, &cap, 25, 2_000);
+    next_tx_at(&mut scenario, 1_000);
+    assert!(!sale::is_started<USD>(&pressing));
+    next_tx_at(&mut scenario, 2_000);
+    let first = sale::purchase(&mut pressing, &release, &license, payment<USD>(25));
+    assert_eq!(first.number(), 1);
+    first.destroy();
+    let second = sale::purchase(&mut pressing, &release, &license, payment<USD>(25));
+    assert_eq!(second.number(), 2);
+    assert_eq!(pressing.supply(), 2);
+    assert_eq!(sold_prices<USD>(), vector[25, 25]);
+    assert_eq!(forwarded<USD>(), vector[vector[16, 8], vector[16, 8]]);
+    second.destroy();
+    cleanup(pressing, cap, release, release_cap, license);
+    scenario.end();
 }

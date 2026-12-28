@@ -13,11 +13,11 @@ import {
 } from "./index";
 
 const MOVE_TEST_PACKAGE_ID =
-  "0x964846cf1950fc395f7fef6771b2e08f8b00f6871c1560e7dd0ddf1c75c6abb0";
+  "0x5e8908d576c3df487e6de59a4d3782c76aa49371ba0fef2dfe0f8bc884384a22";
 const MOVE_TEST_POLICY_ID =
   "0x034401905bebdf8c04f3cd5f04f442a39372c8dc321c29edfb4f9cb30b23ab96";
 const MOVE_TEST_ADMIN_CAP_ID =
-  "0xfb736ac551114c0bfcc0aa556c173dfb7b1312f94a1cbdee2ac40fccc4702b51";
+  "0x363c3e50344e7ff478ba4620ce7d320bea44e6f0faa20179ff55a113d916efc9";
 
 const SCRATCH_PK = fromHex(
   "e8e62201dbe293b703c759f653107acbc2c911fa1d2e66f2c747bec95971a2af",

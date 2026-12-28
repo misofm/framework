@@ -999,3 +999,27 @@ fun register_rejects_another_recordings_pool_aborts() {
     revenue_share_a.register(&mut wrong_rec_pool, &comp_eur_pool, &root);
     abort
 }
+
+#[test]
+fun composition_cut_accumulates_across_small_deposits() {
+    let mut ts = begin();
+    let (composition_id, _) = compose(&mut ts, 1_250);
+    let (recording_id, _, _) = record_and_share(&mut ts, composition_id, 1_250);
+    ts.next_tx(STRANGER);
+    let mut share = ts.take_shared_by_id<RecordingRevenueShare>(revenue_share_id(recording_id));
+    let mut pool = ts.take_shared_by_id<RoyaltyPool<USD>>(pool_id<USD>(recording_id));
+    let root = ts.take_shared<AccumulatorRoot>();
+    let work = ts.take_shared_by_id<Composition>(composition_id);
+    let amounts = vector[7, 1, 9, 7];
+    let cuts = vector[0, 1, 1, 1];
+    4u64.do!(|i| {
+        pool.deposit(balance::create_for_testing<USD>(amounts[i]));
+        assert_eq!(share.sweep(&work, &mut pool, &root), cuts[i]);
+    });
+    assert_eq!(pool.balance_value(), 21);
+    test_scenario::return_shared(pool);
+    test_scenario::return_shared(share);
+    test_scenario::return_shared(work);
+    test_scenario::return_shared(root);
+    ts.end();
+}

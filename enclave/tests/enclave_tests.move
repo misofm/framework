@@ -52,7 +52,7 @@ const SHORT_PCR: vector<u8> = x"cbe1afb6ed0ff89f10295af0b802247ec5670da8f886e71a
 
 const POLICY_ADDRESS: address = @0x034401905bebdf8c04f3cd5f04f442a39372c8dc321c29edfb4f9cb30b23ab96;
 const ADMIN_CAP_ADDRESS: address =
-    @0xfb736ac551114c0bfcc0aa556c173dfb7b1312f94a1cbdee2ac40fccc4702b51;
+    @0x363c3e50344e7ff478ba4620ce7d320bea44e6f0faa20179ff55a113d916efc9;
 
 const ATTESTED_AT_MS: u64 = 1_744_684_007_462;
 const DOC_TIMESTAMP_MS: u64 = 1_744_683_923_696;

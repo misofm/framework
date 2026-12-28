@@ -2,7 +2,7 @@
 
 The Miso Record package owns the complete Record lifecycle on Sui. A `Pressing` is
 one numbered edition of a Miso Release; a `Record` is one numbered copy within
-that edition. External Distributor packages validate different sales mechanics.
+that edition. Issuance packages define how to issue and deliver copies.
 
 ```move
 public struct Pressing has key {
@@ -11,7 +11,7 @@ public struct Pressing has key {
     edition: u16,
     supply: u32,
     max_supply: u32,
-    distributors: VecSet<TypeName>,
+    issuance_methods: VecSet<TypeName>,
 }
 
 public struct Record has key, store {
@@ -68,45 +68,51 @@ Release
 ## Supply
 
 `max_supply` is a required positive `u32`, fixed when the Pressing is created. It
-caps lifetime issuance across all distributors and currencies. Destroying a Record
+caps lifetime issuance across all issuance methods and currencies. Destroying a Record
 does not restore capacity. Further issuance beyond the cap requires a new
 edition.
 
 `record::new` asks the Pressing for the next number, and the Pressing checks the cap before incrementing `supply`. Failed or unauthorized
 presses do not consume a number because the transaction rolls back atomically.
 
-## Distributors
+## IssuanceMethods
 
-Each Pressing authorizes its own small set of module-controlled Distributor witness
+Each Pressing authorizes its own set of module-controlled IssuanceMethod witness
 types. This permits concurrent distribution paths and edition-specific policy without
 a global governance object:
 
 ```move
-pressing.authorize_distributor<record_store::DistributorWitness>(&pressing_cap);
-pressing.revoke_distributor<legacy_store::DistributorWitness>(&pressing_cap);
+pressing.authorize_issuance<record_store::IssuanceMethodWitness>(&pressing_cap);
+pressing.revoke_issuance<legacy_store::IssuanceMethodWitness>(&pressing_cap);
 ```
 
-Authorizing an authorized type aborts with `EDistributorAlreadyAuthorized` (6),
+Authorizing an authorized type aborts with `EIssuanceAlreadyAuthorized` (6),
 and revoking a type that isn't authorized aborts with
-`EDistributorNotAuthorized` (3), like every add and `revoke` in the framework. A new
-Distributor can be authorized before the old one is revoked, preserving the edition's
+`EIssuanceNotAuthorized` (3), like every add and `revoke` in the framework. A new
+IssuanceMethod can be authorized before the old one is revoked, preserving the edition's
 existing sequence during migration.
 
-A Distributor constructs its witness internally and consumes it immediately:
+The matching `PressingAdminCap` controls this set even after the release is fully licensed.
+The cap is transferable. The holder can select an issuance method that collects no payment or
+collects it elsewhere. Use immutable issuance method packages and keep the cap in trusted custody.
+
+Every mint requires the license of this pressing's release. The `record` module aborts with
+`EWrongReleaseLicense` (0) on a mismatched license or `ELicenseNotAuthorized` (1) until
+all recordings have authorized. The pressing then checks witness authorization and supply.
+An issuance method constructs its witness internally and consumes it immediately.
 
 ```move
-public fun purchase(pressing: &mut Pressing): Record {
-    record::new(pressing, DistributorWitness())
+public fun issue(pressing: &mut Pressing, license: &ReleaseLicense): Record {
+    record::new(pressing, license, IssuanceMethodWitness())
 }
 ```
 
-`record::new` returns the Record rather than transferring it. The Distributor remains free
-to deliver it through any composable transaction flow. The Distributor validates
-payment and sale state, and records any sale details, such as currency and
-price, in its own events; `record` stores no purchase data.
+`record::new` returns the Record for delivery. [record_sale](../record_sale) charges
+the configured price and forwards payment to the license. [record_delivery](../record_delivery)
+requires the pressing cap and transfers the Record to the named recipient without charging.
 
-The `Distributor` type is carried by the concrete
-`record::RecordCreatedEvent<Distributor>` event type. It is not duplicated as a
+The `IssuanceMethod` type is carried by the concrete
+`record::RecordCreatedEvent<IssuanceMethod>` event type. It is not duplicated as a
 serialized string in that payload.
 
 ## Stored lifecycle data
@@ -117,14 +123,9 @@ The package derives every Record field:
 - `number` is allocated from the Pressing's edition-local sequence.
 - The Record UID is claimed at `RecordKey(number)` from the Pressing UID.
 
-Neither the buyer nor the eventual recipient is stored: the returned Record
-remains composable and may be given as a gift, so its current owner is the
-only holder that matters on-chain. Indexers that need the buyer can read the
-transaction sender of the `RecordCreatedEvent`.
-
-Neither is the price. Access never depends on what was spent: gate on the
-`pressing_id` or `edition`, and make a tier its own pressing or edition. A
-Distributor reports the sale in its own event, as `record_sale` does.
+The Record stores no buyer, price or recipient. The transaction sender may be an
+administrator or an allowance spender. Use issuance method events to classify the issuance,
+and object changes to track ownership. Access is independent of price.
 
 ## Ownership and extensions
 
@@ -155,7 +156,7 @@ become inaccessible.
 
 `Record::uid_mut` is open to any holder, so sharing a Record makes extension mutation
 public. `Pressing::uid_mut` requires the `PressingAdminCap` and serves objects derived
-from the Pressing, such as Distributor state.
+from the Pressing, such as IssuanceMethod state.
 
 ## Events
 
@@ -166,16 +167,16 @@ under Sui's 250 KiB per-event limit.
 | Event | Fields | Bytes |
 |---|---|---|
 | `PressingCreatedEvent` | `pressing_id`, `pressing_admin_cap_id`, `release_id`, `edition`, `max_supply` | 102 |
-| `PressingDistributorAuthorizedEvent<Distributor>` | `pressing_id` | 32 |
-| `PressingDistributorRevokedEvent<Distributor>` | `pressing_id` | 32 |
-| `RecordCreatedEvent<Distributor>` | `record_id`, `pressing_id`, `release_id`, `edition`, `number` | 102 |
+| `PressingIssuanceAuthorizedEvent<IssuanceMethod>` | `pressing_id` | 32 |
+| `PressingIssuanceRevokedEvent<IssuanceMethod>` | `pressing_id` | 32 |
+| `RecordCreatedEvent<IssuanceMethod>` | `record_id`, `pressing_id`, `release_id`, `edition`, `number` | 102 |
 | `RecordDestroyedEvent` | `record_id` | 32 |
 
-All IDs are `ID`. Distributor is a phantom type parameter on the event type. A
-new Pressing has supply 0 and no distributors. `number` is also the Pressing's
-supply after the press. The buyer is the transaction's sender.
+All IDs are `ID`. IssuanceMethod is a phantom type parameter on the event type. A
+new Pressing has supply 0 and no issuance methods. `number` is also the Pressing's
+supply after the press. Count each issuance once even when it also emits a delivery event.
 Destruction joins to `RecordCreatedEvent` by `record_id` and does not change
-supply. Sharing is silent, and distributor events fire only when the set
+supply. Sharing is silent, and issuance method events fire only when the set
 changes.
 
 ## Layout

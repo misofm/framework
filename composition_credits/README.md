@@ -27,7 +27,7 @@ variant index.
 ## API
 
 Writes require the composition's `&CompositionAdminCap` and
-go through `composition::uid_mut(cap)`, which requires the cap of the composition's share type.
+go through `composition::uid_mut(cap)`, which checks the composition ID stored in the cap.
 Views are permissionless. Guard order is the cap, then stored state, with
 capacity checked before duplicates.
 
@@ -73,10 +73,10 @@ replayed credit count is non-zero).
 ## Dependencies
 
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `bc547c79a2d3a6db6543ba7b12260ce70b93731c` — `Composition`
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2` — `Composition`
   and `CompositionAdminCap`.
 - [`miso_party`](https://github.com/misofm/party-protocol) at
-  `b16e05982844453b286937cc085d573a92d7cea4` — `Party`, the credited identity.
+  `12b628fec89fd72ec96f22f709aa123658fa35db` — `Party`, the credited identity.
 - [`credit`](../credit), a local path dependency in this repository —
   the generic `Credit<Role>`.
 

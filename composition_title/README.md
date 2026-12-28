@@ -91,6 +91,6 @@ sui move test --build-env mainnet --coverage --lint --warnings-are-errors
 sui move coverage summary --build-env mainnet
 ```
 
-`miso_music` is pinned to `bc547c79a2d3a6db6543ba7b12260ce70b93731c`. This is an
+`miso_music` is pinned to `824594399a0c0f7de15e96800bbcbbb3427be6d2`. This is an
 independent package intended for fresh immutable publication under the
 repository's release policy. No publication has been performed.

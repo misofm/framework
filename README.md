@@ -63,8 +63,9 @@ Profile slices and relations on a `miso_party` `Party`, plus the `party_wallet` 
 
 | Package | What it does |
 |---|---|
-| [`record`](record) | The Record lifecycle: one `Pressing` per edition of a Release, one numbered `Record` per purchase. |
+| [`record`](record) | One `Pressing` per edition, with issuance method selection, license checks and one numbered `Record` per issuance. |
 | [`record_sale`](record_sale) | First-party fixed-price sales of Records that open at a start time, with proceeds forwarded to the tracks' royalty pools. |
+| [`record_delivery`](record_delivery) | A pressing administrator issues a complimentary Record directly to a recipient. |
 | [`record_sale_allowance`](record_sale_allowance) | `record_sale` purchases for a named recipient, paid from a funder's balance under a `sui::allowance` that can spend on nothing else. |
 | [`record_access`](record_access) | A Record's shared access token, claimed by its owner, which Seal policies read. |
 | [`record_audience_seal`](record_audience_seal) | Reusable, cap-edited Seal audiences: holders of chosen releases within edition and number bounds. |
@@ -139,6 +140,10 @@ Packages in this repository depend on each other by local path, for example `cre
 Every package is released by publishing a fresh package identity and making it immutable; none is upgraded in place. A retained `Published.toml` records a prior generation and may not match pending source.
 
 ## Build and test
+
+[`functional_checks`](functional_checks) contains five cross-package tests. Run
+`sui move test -e testnet` in that directory. It has no production modules and
+should be excluded from publication.
 
 ```sh
 cd <package>

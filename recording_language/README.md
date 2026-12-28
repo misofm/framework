@@ -16,8 +16,8 @@ vector is an explicit instrumental claim; absence means no claim has been made.
 ## API
 
 Writes require the recording's `&RecordingAdminCap` and go
-through `recording::uid_mut(cap)`; the share type ties the cap to its one
-recording. Views are permissionless.
+through `recording::uid_mut(cap)`, which checks the recording ID stored in
+the cap. Views are permissionless.
 
 | Function | Description | Aborts |
 |---|---|---|
@@ -54,7 +54,7 @@ codes in a different order are a different value and emit a set event.
 ## Dependencies
 
 - [`miso_music`](https://github.com/misofm/music-protocol) at
-  `bc547c79a2d3a6db6543ba7b12260ce70b93731c` — `Recording`
+  `824594399a0c0f7de15e96800bbcbbb3427be6d2` — `Recording`
   and its ID-bound `RecordingAdminCap`.
 - [`language_code`](https://github.com/unconfirmedlabs/language_code) at
   `0b317ca1e9122c75440e4d2c801079feb4b7a366` — ISO 639-1 codes valid by
