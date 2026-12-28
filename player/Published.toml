@@ -4,8 +4,8 @@
 
 [published.mainnet]
 chain-id = "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S"
-published-at = "0x01702e43b46f31cfddd5c5a6bb9c3ebc8f59a44924ce693854b6f12b9e3b6310"
-original-id = "0x01702e43b46f31cfddd5c5a6bb9c3ebc8f59a44924ce693854b6f12b9e3b6310"
+published-at = "0x0543ec61cfa7c5ec4dd689300035fa0d762798c19b38b225f2575a29651bb100"
+original-id = "0x0543ec61cfa7c5ec4dd689300035fa0d762798c19b38b225f2575a29651bb100"
 version = 1
 toolchain-version = "1.84.1"
 build-config = { flavor = "sui", edition = "2024" }

@@ -4,16 +4,16 @@
 
 [published.testnet]
 chain-id = "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD"
-published-at = "0xee1af26ce2e0fd21ceb424379a18021ab4218e51c7ff0a702caa5160675144c9"
-original-id = "0xee1af26ce2e0fd21ceb424379a18021ab4218e51c7ff0a702caa5160675144c9"
+published-at = "0xfe12288111de5f4531e7f477b7fbfbaa4a146350861cf8b23f58ebe0da0c0f74"
+original-id = "0xfe12288111de5f4531e7f477b7fbfbaa4a146350861cf8b23f58ebe0da0c0f74"
 version = 1
 toolchain-version = "1.84.1"
 build-config = { flavor = "sui", edition = "2024" }
 
 [published.mainnet]
 chain-id = "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S"
-published-at = "0x93946c804aff45e1172106503af2d708528d21382de6cbe67b21701d3265d519"
-original-id = "0x93946c804aff45e1172106503af2d708528d21382de6cbe67b21701d3265d519"
+published-at = "0xba44f8391f7b31d97cf0cdce63babd9505ad06805f3e46f2ef0dc7d2b3c5c28f"
+original-id = "0xba44f8391f7b31d97cf0cdce63babd9505ad06805f3e46f2ef0dc7d2b3c5c28f"
 version = 1
 toolchain-version = "1.84.1"
 build-config = { flavor = "sui", edition = "2024" }

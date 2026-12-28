@@ -102,7 +102,7 @@ published and immutable on mainnet:
   registry `0x100683a91c8be9238928dbf322373ec0503aaed18c6ecd058345d1c9f2be5d51`
 
 `Published.toml` records the current generation per network. On mainnet the
-current generation is `0x4eec45b7624d50d65da8d4e68674ea03497e2f22351d1f6075f2844a41078468`.
+current generation is `0xf34d635f288518f6bead6ad9bfea7a484dc2556eb256ad2933fb553883df8e59`.
 
 ## License
 

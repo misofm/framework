@@ -1,0 +1,15 @@
+[published.testnet]
+chain-id = "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD"
+published-at = "0xdeaa8d7c50d89aec1a43e305b26137e3b5808a76f7cb2cea7982f28eae204740"
+original-id = "0xdeaa8d7c50d89aec1a43e305b26137e3b5808a76f7cb2cea7982f28eae204740"
+version = 1
+toolchain-version = "1.84.1"
+build-config = { flavor = "sui", edition = "2024" }
+
+[published.mainnet]
+chain-id = "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S"
+published-at = "0xe4141d095bebcb6b6c6ae4599631e03013c129500cfe75fbe4855ab7ce19f6cb"
+original-id = "0xe4141d095bebcb6b6c6ae4599631e03013c129500cfe75fbe4855ab7ce19f6cb"
+version = 1
+toolchain-version = "1.84.1"
+build-config = { flavor = "sui", edition = "2024" }
